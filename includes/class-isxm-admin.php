@@ -122,6 +122,10 @@ class ISXM_Admin {
                 'clearBody'     => __( 'Deletes the working notes of migrations that finished or were cancelled. Files on the bucket and URLs on the site are not touched. This cannot be undone', 'cargo' ),
                 'clearBodyKeep' => __( 'A migration that can still be resumed keeps its own data; only older runs are deleted', 'cargo' ),
                 'clearing'      => __( 'Clearing…', 'cargo' ),
+                /* translators: 1: rows deleted so far, 2: rows to delete */
+                'clearProgress' => __( 'Deleted %1$s / %2$s rows', 'cargo' ),
+                'clearStop'     => __( 'Stop clearing', 'cargo' ),
+                'clearStopped'  => __( 'Stopped — the rest is cleared in the background, or press Clear again', 'cargo' ),
                 'cleared'       => __( 'Old migration data cleared', 'cargo' ),
                 'clearedChunked' => __( 'Part cleared — the rest continues in the background', 'cargo' ),
                 'clearFailed'   => __( 'Could not clear the migration data', 'cargo' ),
@@ -649,7 +653,12 @@ class ISXM_Admin {
                                 <?php endif; ?>
                                 <div class="isxs-migration-data-actions">
                                     <button type="button" class="isxs-btn isxs-btn-ghost" id="isxs-migration-details-toggle" aria-expanded="false" aria-controls="isxs-migration-details"><?php esc_html_e( 'View details', 'cargo' ); ?></button>
-                                    <button type="button" class="isxs-btn isxs-btn-danger" id="isxs-migration-clear" data-live="<?php echo ISXM_Migration_Store::has_live_run() ? '1' : '0'; ?>" <?php disabled( $isxm_work['rows'] === 0 && $isxm_work['bytes'] === 0 ); ?>><?php esc_html_e( 'Clear old data', 'cargo' ); ?></button>
+                                    <button type="button" class="isxs-btn isxs-btn-danger" id="isxs-migration-clear" data-live="<?php echo ISXM_Migration_Store::has_live_run() ? '1' : '0'; ?>" <?php disabled( $isxm_work['rows'] === 0 ); ?>><?php esc_html_e( 'Clear old data', 'cargo' ); ?></button>
+                                </div>
+                                <div class="isxs-tool-progress isxs-migration-clear-progress" hidden>
+                                    <div class="isxs-progress-track"><div class="isxs-progress-fill"></div></div>
+                                    <span class="isxs-tool-percent"></span>
+                                    <span class="isxs-tool-count"></span>
                                 </div>
                                 <div class="isxs-migration-details" id="isxs-migration-details" hidden>
                                     <div class="isxs-table-scroll"><table class="isxs-migration-runs"></table></div>

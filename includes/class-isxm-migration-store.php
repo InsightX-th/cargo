@@ -75,27 +75,53 @@ class ISXM_Migration_Store {
      * @return bool True when nothing is left to purge.
      */
     public static function purge( $budget = 20 ) {
+        $step = self::purge_step( $budget );
+        if ( ! $step['done'] ) self::schedule_purge();
+        return $step['done'];
+    }
+
+    /**
+     * One budgeted slice of purge(), reporting how many rows it removed so
+     * the admin button can show a percentage. Never schedules anything.
+     *
+     * @param int $budget Seconds.
+     * @return array{done:bool,deleted:int}
+     */
+    public static function purge_step( $budget = 5 ) {
         global $wpdb;
-        if ( (int) get_option( self::VERSION_OPTION ) !== 1 ) return true;
+        if ( (int) get_option( self::VERSION_OPTION ) !== 1 ) return [ 'done' => true, 'deleted' => 0 ];
         $table    = self::table( 'work' );
         $deadline = microtime( true ) + (int) $budget;
         $after    = 0;
+        $deleted  = 0;
         do {
             $ids = $wpdb->get_col( $wpdb->prepare(
                 "SELECT id FROM {$table} WHERE run_id <> %s AND id > %d ORDER BY id LIMIT %d",
                 self::live_run(), $after, self::PURGE_CHUNK
             ) );
             if ( $wpdb->last_error ) break;
-            if ( ! $ids ) return true;
+            if ( ! $ids ) return [ 'done' => true, 'deleted' => $deleted ];
             $after = (int) end( $ids );
-            $wpdb->query( $wpdb->prepare(
+            $gone  = $wpdb->query( $wpdb->prepare(
                 "DELETE FROM {$table} WHERE run_id <> %s AND id IN (" . implode( ',', array_map( 'intval', $ids ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQL -- ids cast to int
                 self::live_run()
             ) );
             if ( $wpdb->last_error ) break;
+            $deleted += (int) $gone;
         } while ( microtime( true ) < $deadline );
-        self::schedule_purge();
-        return false;
+        return [ 'done' => false, 'deleted' => $deleted ];
+    }
+
+    /**
+     * Rows a clear will remove: the table's estimated size minus the rows
+     * of the run that is kept. Counted once per clear, not per step —
+     * COUNT(*) over millions of rows is the slow query being avoided.
+     */
+    public static function clear_target() {
+        global $wpdb;
+        $live = self::live_run();
+        $kept = $live === '' ? 0 : (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . self::table( 'work' ) . ' WHERE run_id = %s', $live ) );
+        return max( 0, self::stats()['rows'] - $kept );
     }
 
     /**
@@ -119,25 +145,34 @@ class ISXM_Migration_Store {
      * resume, the whole table goes in one TRUNCATE — seconds, and the disk
      * space comes back at once, where row-by-row DELETE of millions of rows
      * loads the database for half an hour. Otherwise only the other runs'
-     * rows go, in the same budgeted chunks as the cron purge.
+     * rows go, one 5-second step per call: the button calls again until
+     * `done` and shows deleted/target as a percentage (`target` comes with
+     * the first, $start, call only).
      *
      * The caller holds the start lock, so no run can begin between the
      * live-run check and the TRUNCATE.
      *
-     * @return array{mode:string,done:bool,rows:int,bytes:int}
+     * @param bool $start First call of a clear (adds `target`).
+     * @return array{mode:string,done:bool,deleted:int,target?:int,rows:int,bytes:int}
      */
-    public static function clear_now() {
+    public static function clear_now( $start = true ) {
         global $wpdb;
         if ( (int) get_option( self::VERSION_OPTION ) !== 1 ) {
-            return [ 'mode' => 'none', 'done' => true ] + self::stats();
+            return [ 'mode' => 'none', 'done' => true, 'deleted' => 0, 'target' => 0 ] + self::stats();
         }
         if ( self::live_run() === '' ) {
+            $target = self::stats()['rows'];
             self::check( $wpdb->query( 'TRUNCATE TABLE ' . self::table( 'work' ) ) );
             wp_clear_scheduled_hook( self::PURGE_HOOK );
-            return [ 'mode' => 'truncate', 'done' => true ] + self::stats();
+            return [ 'mode' => 'truncate', 'done' => true, 'deleted' => $target, 'target' => $target ] + self::stats();
         }
-        $done = self::purge( 20 );
-        return [ 'mode' => 'chunked', 'done' => $done ] + self::stats();
+        $target = $start ? self::clear_target() : null;
+        $step   = self::purge_step( 5 );
+        // Closing the tab mid-way must not strand the rest: cron carries on.
+        if ( ! $step['done'] ) self::schedule_purge();
+        $out = [ 'mode' => 'chunked' ] + $step;
+        if ( $target !== null ) $out['target'] = $target;
+        return $out + self::stats();
     }
 
     /**
@@ -146,6 +181,11 @@ class ISXM_Migration_Store {
      * @param array{rows:int,bytes:int} $stats
      */
     public static function size_label( array $stats ) {
+        // An empty InnoDB table still reports a few 16 KB pages (one per
+        // index) — showing "0 rows · 48 KB" read as if something was left.
+        if ( (int) $stats['rows'] === 0 ) {
+            return __( 'Empty — no leftover migration data', 'cargo' );
+        }
         /* translators: 1: approximate row count, 2: table size */
         return sprintf( __( '≈ %1$s rows · %2$s', 'cargo' ), number_format_i18n( $stats['rows'] ), size_format( $stats['bytes'], 1 ) ?: '0 B' );
     }

@@ -1980,31 +1980,72 @@
   $confirm.on("click", (e) => { if (e.target === $confirm[0]) closeConfirm(false); });
   $confirm.on("keydown", (e) => { if (e.key === "Escape") closeConfirm(false); });
 
+  // Clearing runs as short server steps driven from here, so the card can
+  // show a percentage: deleted rows so far / the target counted once at the
+  // start. Pressing the button again ("Stop") ends the loop; the server's
+  // own cron carries on with whatever is left.
+  const num = (n) => Number(n || 0).toLocaleString();
+  let clearRun = null; // { stop: bool }
+  const $clearProgress = $(".isxs-migration-clear-progress");
+
+  const showClearProgress = (deleted, target, done) => {
+    const pct = done ? 100 : target > 0 ? Math.min(99, Math.floor((deleted / target) * 100)) : 0;
+    $clearProgress.prop("hidden", false);
+    $clearProgress.find(".isxs-progress-fill").css("width", pct + "%");
+    $clearProgress.find(".isxs-tool-percent").text(pct + "%");
+    $clearProgress.find(".isxs-tool-count").text(fmt(i18n.clearProgress, num(deleted), num(Math.max(target, deleted))));
+  };
+
   $("#isxs-migration-clear").on("click", async (e) => {
     const $btn = $(e.currentTarget);
+    if (clearRun) {
+      clearRun.stop = true;
+      $btn.prop("disabled", true);
+      return;
+    }
     const text = i18n.clearBody + ($btn.data("live") === 1 ? "\n\n" + i18n.clearBodyKeep : "");
     if (!(await confirmModal({ title: i18n.clearTitle, text }))) return;
 
     const label = $btn.text();
-    $btn.prop("disabled", true).text(i18n.clearing);
-    $.post(cfg.ajaxUrl, { action: "isxs_migration_clear", nonce: cfg.nonce })
-      .done((res) => {
-        if (!res || !res.success) {
-          showToast((res && res.data && res.data.message) || i18n.clearFailed, true);
-          $btn.prop("disabled", false);
-          return;
-        }
-        $("[data-migration-size]").text(res.data.label);
-        showToast(res.data.done ? i18n.cleared : i18n.clearedChunked, false);
-        $btn.prop("disabled", res.data.done && res.data.rows === 0);
-      })
-      .fail(() => {
-        showToast(i18n.clearFailed, true);
-        $btn.prop("disabled", false);
-      })
-      .always(() => $btn.text(label));
-  });
+    const run = (clearRun = { stop: false });
+    let deleted = 0;
+    let target = 0;
+    $btn.removeClass("isxs-btn-danger").addClass("isxs-btn-ghost").text(i18n.clearStop);
+    showClearProgress(0, 0, false);
 
+    const finish = (message, isError) => {
+      clearRun = null;
+      $btn.removeClass("isxs-btn-ghost").addClass("isxs-btn-danger").text(label).prop("disabled", false);
+      if (message) showToast(message, isError);
+      $(document).trigger("isxs:migration-cleared");
+    };
+
+    const step = (start) =>
+      $.post(cfg.ajaxUrl, { action: "isxs_migration_clear", nonce: cfg.nonce, start: start ? 1 : 0 })
+        .done((res) => {
+          if (!res || !res.success) {
+            finish((res && res.data && res.data.message) || i18n.clearFailed, true);
+            return;
+          }
+          const d = res.data;
+          if (typeof d.target === "number") target = d.target;
+          deleted += Number(d.deleted || 0);
+          $("[data-migration-size]").text(d.label);
+          showClearProgress(deleted, target, d.done);
+          if (d.done) {
+            finish(i18n.cleared, false);
+            $btn.prop("disabled", d.rows === 0);
+            setTimeout(() => $clearProgress.prop("hidden", true), 2000);
+          } else if (run.stop) {
+            finish(i18n.clearStopped, false);
+          } else {
+            step(false);
+          }
+        })
+        .fail(() => finish(i18n.clearFailed, true));
+
+    step(true);
+  });
 
   /* ------------------------------------------------------------------
    * "View details" of the leftover migration data
@@ -2028,7 +2069,6 @@
       return new Date(ts * 1000).toLocaleString();
     }
   };
-  const num = (n) => Number(n || 0).toLocaleString();
 
   const renderRuns = (runs) => {
     const $table = $details.find(".isxs-migration-runs").empty();
@@ -2137,9 +2177,10 @@
     loadSample(false);
   });
   $details.on("click", ".isxs-migration-more", () => sampleQuery && loadSample(true));
-  // After a clear, the open panel would show rows that no longer exist.
-  $(document).ajaxSuccess((event, xhr, settings) => {
-    if (!$details.prop("hidden") && String(settings.data || "").indexOf("action=isxs_migration_clear") !== -1) loadRuns();
+  // After a clear (or a stopped one), the open panel would show rows that
+  // no longer exist. Once per clear, not per step: it is a GROUP BY.
+  $(document).on("isxs:migration-cleared", () => {
+    if (!$details.prop("hidden")) loadRuns();
   });
 
 })(jQuery);

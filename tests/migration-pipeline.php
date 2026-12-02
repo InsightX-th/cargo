@@ -1019,6 +1019,25 @@ $threw = false; try { ISXM_Migration_Store::clear_now(); } catch ( RuntimeExcept
 t( 'A failed TRUNCATE is reported, not silently "done"', $threw && $rows() === 3 );
 $db->fail_query = '';
 
+group( 'Clear progress (percentage)' );
+$job = migration_fixture( 0 ); $fill( $job->run_id, 4 ); $job->finish( ISXM_Job::STATE_PAUSED );
+$fill( 'rOLDA', ISXM_Migration_Store::PURGE_CHUNK + 7 ); $fill( 'rOLDB', 3 );
+$expect = ISXM_Migration_Store::PURGE_CHUNK + 10;
+t( 'Target = all rows minus the kept run', ISXM_Migration_Store::clear_target() === $expect );
+$step = ISXM_Migration_Store::purge_step( 0 );
+t( 'A step reports how many rows it deleted', $step === [ 'done' => false, 'deleted' => ISXM_Migration_Store::PURGE_CHUNK ] );
+$fill( 'rOLDA2', ISXM_Migration_Store::PURGE_CHUNK );
+$first = ISXM_Migration_Store::clear_now( true );
+$sum = $first['deleted']; $calls = 1;
+while ( empty( $last ) || ! $last['done'] ) { $last = ISXM_Migration_Store::clear_now( false ); $sum += $last['deleted']; if ( ++$calls > 20 ) break; }
+t( 'First call carries the target, later calls do not', isset( $first['target'] ) && $first['target'] === ISXM_Migration_Store::PURGE_CHUNK + 10 && ! isset( $last['target'] ) );
+t( 'Steps add up to every old row; the kept run stays', $sum === ISXM_Migration_Store::PURGE_CHUNK + 10 && $rows() === 4 && $rows( $job->run_id ) === 4, (string) $sum );
+unset( $last );
+$job->delete(); $fill( 'rX', 9 );
+$r = ISXM_Migration_Store::clear_now( true );
+t( 'TRUNCATE: one call, deleted equals target (the dropped run\'s 4 rows count too)', $r['mode'] === 'truncate' && $r['done'] && $r['target'] === 13 && $r['deleted'] === 13 && $rows() === 0, json_encode( $r ) );
+t( 'Empty table reads "empty", not the 48 KB InnoDB keeps for an empty table', ISXM_Migration_Store::size_label( [ 'rows' => 0, 'bytes' => 49152 ] ) === 'Empty — no leftover migration data' );
+
 group( 'View details of the leftover migration data' );
 if ( ! function_exists( 'get_the_title' ) ) { function get_the_title( $id ) { return 'Photo ' . $id; } }
 if ( ! function_exists( 'get_edit_post_link' ) ) { function get_edit_post_link( $id ) { return 'https://example.com/wp-admin/post.php?post=' . $id . '&action=edit'; } }

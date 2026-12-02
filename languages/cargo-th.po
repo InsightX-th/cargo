@@ -2527,3 +2527,19 @@ msgstr "ลบแล้ว"
 #: includes/class-isxm-admin.php
 msgid "%1$s — run of %2$s"
 msgstr "%1$s — รอบวันที่ %2$s"
+
+#: includes/class-isxm-admin.php
+msgid "Deleted %1$s / %2$s rows"
+msgstr "ลบแล้ว %1$s / %2$s แถว"
+
+#: includes/class-isxm-admin.php
+msgid "Stopped — the rest is cleared in the background, or press Clear again"
+msgstr "หยุดแล้ว ที่เหลือจะล้างต่อเบื้องหลัง หรือกดล้างอีกครั้ง"
+
+#: includes/class-isxm-migration-store.php
+msgid "Empty — no leftover migration data"
+msgstr "ว่าง — ไม่มีข้อมูลงาน Migrate ค้าง"
+
+#: includes/class-isxm-admin.php
+msgid "Stop clearing"
+msgstr "หยุดล้าง"

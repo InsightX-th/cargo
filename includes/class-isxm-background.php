@@ -792,7 +792,7 @@ class ISXM_Background {
             wp_send_json_error( [ 'message' => __( 'Another start request is in progress — wait a moment and try again', 'cargo' ) ] );
         }
         try {
-            $result = ISXM_Migration_Store::clear_now();
+            $result = ISXM_Migration_Store::clear_now( ! empty( $_POST['start'] ) ); // phpcs:ignore WordPress.Security.NonceVerification -- checked in guard()
         } catch ( RuntimeException $e ) {
             self::release( self::START_LOCK );
             wp_send_json_error( [ 'message' => __( 'Could not clear the migration data — check the database user can TRUNCATE/DELETE', 'cargo' ) ] );
