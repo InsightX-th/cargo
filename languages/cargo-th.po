@@ -2383,3 +2383,55 @@ msgstr "InsightX AllHub (เดิมชื่อ InsightX Offload) เปลี
 #: includes/class-isxm-tools.php
 msgid "Only a network administrator can choose server folders on a multisite network"
 msgstr "บนเครือข่าย multisite เฉพาะผู้ดูแลเครือข่ายเท่านั้นที่เลือกโฟลเดอร์บนเซิร์ฟเวอร์ได้"
+
+#: includes/class-isxm-admin.php
+msgid "Leftover Migration Data"
+msgstr "ข้อมูลงาน Migrate ที่ค้าง"
+
+#: includes/class-isxm-admin.php
+msgid "Working notes each Migrate run keeps in the database (which URL moved where). Runs that finished or were cancelled no longer need them, and a large table slows the database down"
+msgstr "บันทึกที่งาน Migrate แต่ละรอบเก็บไว้ในฐานข้อมูล (URL ไหนย้ายไปที่ไหน) รอบที่จบหรือยกเลิกแล้วไม่ต้องใช้อีก และถ้าตารางใหญ่จะทำให้ฐานข้อมูลช้า"
+
+#: includes/class-isxm-migration-store.php
+msgid "≈ %1$s rows · %2$s"
+msgstr "≈ %1$s แถว · %2$s"
+
+#: includes/class-isxm-admin.php
+msgid "A migration that can still be resumed keeps its own data — only older runs are cleared"
+msgstr "งาน Migrate ที่ยังกด Resume ได้จะเก็บข้อมูลของตัวเองไว้ ล้างเฉพาะรอบเก่า"
+
+#: includes/class-isxm-admin.php
+msgid "Clear old data"
+msgstr "ล้างข้อมูลเก่า"
+
+#: includes/class-isxm-admin.php
+msgid "OK"
+msgstr "ตกลง"
+
+#: includes/class-isxm-admin.php
+msgid "Clear old migration data?"
+msgstr "ล้างข้อมูลงาน Migrate เก่า?"
+
+#: includes/class-isxm-admin.php
+msgid "Deletes the working notes of migrations that finished or were cancelled. Files on the bucket and URLs on the site are not touched. This cannot be undone"
+msgstr "ลบบันทึกของงาน Migrate ที่จบหรือยกเลิกแล้ว ไฟล์บน bucket และ URL ในเว็บไม่ถูกแตะ ลบแล้วย้อนกลับไม่ได้"
+
+#: includes/class-isxm-admin.php
+msgid "A migration that can still be resumed keeps its own data; only older runs are deleted"
+msgstr "งาน Migrate ที่ยังกด Resume ได้จะเก็บข้อมูลของตัวเองไว้ ลบเฉพาะรอบเก่า"
+
+#: includes/class-isxm-admin.php
+msgid "Old migration data cleared"
+msgstr "ล้างข้อมูลงาน Migrate เก่าแล้ว"
+
+#: includes/class-isxm-admin.php
+msgid "Part cleared — the rest continues in the background"
+msgstr "ล้างไปบางส่วนแล้ว ที่เหลือจะล้างต่อเบื้องหลัง"
+
+#: includes/class-isxm-admin.php
+msgid "Could not clear the migration data"
+msgstr "ล้างข้อมูลงาน Migrate ไม่สำเร็จ"
+
+#: includes/class-isxm-background.php
+msgid "Could not clear the migration data — check the database user can TRUNCATE/DELETE"
+msgstr "ล้างข้อมูลงาน Migrate ไม่สำเร็จ ตรวจว่า user ของฐานข้อมูลมีสิทธิ์ TRUNCATE/DELETE"

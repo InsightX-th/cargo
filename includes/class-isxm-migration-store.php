@@ -98,6 +98,63 @@ class ISXM_Migration_Store {
         return false;
     }
 
+    /**
+     * Size of the work table for the admin card. information_schema's
+     * estimate, not COUNT(*): counting millions of rows on every page load
+     * of the settings screen would itself be the slow query.
+     *
+     * @return array{rows:int,bytes:int}
+     */
+    public static function stats() {
+        global $wpdb;
+        $row = $wpdb->get_row( $wpdb->prepare(
+            'SELECT TABLE_ROWS AS n, DATA_LENGTH + INDEX_LENGTH AS b FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s',
+            self::table( 'work' )
+        ) );
+        return [ 'rows' => $row ? (int) $row->n : 0, 'bytes' => $row ? (int) $row->b : 0 ];
+    }
+
+    /**
+     * The admin's "Clear old migration data" button. With no run that may
+     * resume, the whole table goes in one TRUNCATE — seconds, and the disk
+     * space comes back at once, where row-by-row DELETE of millions of rows
+     * loads the database for half an hour. Otherwise only the other runs'
+     * rows go, in the same budgeted chunks as the cron purge.
+     *
+     * The caller holds the start lock, so no run can begin between the
+     * live-run check and the TRUNCATE.
+     *
+     * @return array{mode:string,done:bool,rows:int,bytes:int}
+     */
+    public static function clear_now() {
+        global $wpdb;
+        if ( (int) get_option( self::VERSION_OPTION ) !== 1 ) {
+            return [ 'mode' => 'none', 'done' => true ] + self::stats();
+        }
+        if ( self::live_run() === '' ) {
+            self::check( $wpdb->query( 'TRUNCATE TABLE ' . self::table( 'work' ) ) );
+            wp_clear_scheduled_hook( self::PURGE_HOOK );
+            return [ 'mode' => 'truncate', 'done' => true ] + self::stats();
+        }
+        $done = self::purge( 20 );
+        return [ 'mode' => 'chunked', 'done' => $done ] + self::stats();
+    }
+
+    /**
+     * "≈ 4,973,351 rows · 2.8 GB" for the admin card and the clear response.
+     *
+     * @param array{rows:int,bytes:int} $stats
+     */
+    public static function size_label( array $stats ) {
+        /* translators: 1: approximate row count, 2: table size */
+        return sprintf( __( '≈ %1$s rows · %2$s', 'cargo' ), number_format_i18n( $stats['rows'] ), size_format( $stats['bytes'], 1 ) ?: '0 B' );
+    }
+
+    /** Whether a migrate run that may still resume exists (its rows are kept). */
+    public static function has_live_run() {
+        return self::live_run() !== '';
+    }
+
     /** run_id of the migrate run that may still resume, '' when none. */
     private static function live_run() {
         $job = ISXM_Job::get( 'migrate' );

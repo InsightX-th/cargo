@@ -1948,4 +1948,61 @@
       });
   }
 
+
+  /* ------------------------------------------------------------------
+   * Confirm dialog (OK / Cancel / ×) and "Clear old migration data"
+   * ---------------------------------------------------------------- */
+
+  const $confirm = $("#isxs-confirm-modal");
+  let confirmDone = null;
+
+  // Resolves true on OK; false on Cancel, ×, Escape or a click outside.
+  const confirmModal = ({ title, text }) =>
+    new Promise((resolve) => {
+      confirmDone = resolve;
+      $("#isxs-confirm-title").text(title);
+      $confirm.find(".isxs-fm-modal-body").empty().append(
+        String(text).split("\n\n").map((para) => $("<p>").text(para))
+      );
+      $confirm.prop("hidden", false);
+      $confirm.find('.isxs-fm-modal-actions [data-modal="cancel"]').trigger("focus");
+    });
+
+  const closeConfirm = (value) => {
+    $confirm.prop("hidden", true);
+    const done = confirmDone;
+    confirmDone = null;
+    if (done) done(value);
+  };
+
+  $confirm.on("click", '[data-modal="cancel"]', () => closeConfirm(false));
+  $confirm.on("click", '[data-modal="ok"]', () => closeConfirm(true));
+  $confirm.on("click", (e) => { if (e.target === $confirm[0]) closeConfirm(false); });
+  $confirm.on("keydown", (e) => { if (e.key === "Escape") closeConfirm(false); });
+
+  $("#isxs-migration-clear").on("click", async (e) => {
+    const $btn = $(e.currentTarget);
+    const text = i18n.clearBody + ($btn.data("live") === 1 ? "\n\n" + i18n.clearBodyKeep : "");
+    if (!(await confirmModal({ title: i18n.clearTitle, text }))) return;
+
+    const label = $btn.text();
+    $btn.prop("disabled", true).text(i18n.clearing);
+    $.post(cfg.ajaxUrl, { action: "isxs_migration_clear", nonce: cfg.nonce })
+      .done((res) => {
+        if (!res || !res.success) {
+          showToast((res && res.data && res.data.message) || i18n.clearFailed, true);
+          $btn.prop("disabled", false);
+          return;
+        }
+        $("[data-migration-size]").text(res.data.label);
+        showToast(res.data.done ? i18n.cleared : i18n.clearedChunked, false);
+        $btn.prop("disabled", res.data.done && res.data.rows === 0);
+      })
+      .fail(() => {
+        showToast(i18n.clearFailed, true);
+        $btn.prop("disabled", false);
+      })
+      .always(() => $btn.text(label));
+  });
+
 })(jQuery);

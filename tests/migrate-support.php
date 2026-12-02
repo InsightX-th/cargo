@@ -34,6 +34,11 @@ class ISXM_Migration_Test_DB extends ISXM_Test_WPDB {
         $this->queries++;
         $this->last_error = '';
         if ( $this->fail_read ) { $this->last_error = 'injected read failure'; return null; }
+        // SQLite has no information_schema: report the work table's live size.
+        if ( strpos( $sql, 'information_schema.TABLES' ) !== false ) {
+            $n = (int) $this->db->query( 'SELECT COUNT(*) FROM wp_isxs_migration_work' )->fetchColumn();
+            return [ (object) [ 'n' => $n, 'b' => $n * 100 ] ];
+        }
         // MySQL's LIKE treats esc_like()'s backslash as the escape character;
         // SQLite only does with an explicit ESCAPE clause.
         $sql  = preg_replace( "/LIKE ('(?:[^']|'')*')(?! ESCAPE)/", "LIKE $1 ESCAPE '\\\\'", $sql );
@@ -66,6 +71,7 @@ class ISXM_Migration_Test_DB extends ISXM_Test_WPDB {
     public function query( $sql ) {
         $this->last_error = '';
         if ( $this->fail_query !== '' && preg_match( $this->fail_query, $sql ) ) { $this->last_error = 'injected query failure'; return false; }
+        $sql = preg_replace( '/^TRUNCATE TABLE /', 'DELETE FROM ', $sql ); // SQLite has no TRUNCATE
         return $this->db->exec( str_replace( 'INSERT IGNORE', 'INSERT OR IGNORE', $sql ) );
     }
     public function update( $table, $data, $where ) {

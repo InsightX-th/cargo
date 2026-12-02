@@ -104,6 +104,7 @@ class ISXM_Background {
         add_action( 'wp_ajax_isxs_job_reset', [ $this, 'ajax_reset' ] );
         add_action( 'wp_ajax_isxs_job_status', [ $this, 'ajax_status' ] );
         add_action( 'wp_ajax_isxs_job_tick', [ $this, 'ajax_tick' ] );
+        add_action( 'wp_ajax_isxs_migration_clear', [ $this, 'ajax_migration_clear' ] );
 
         add_filter( 'cron_schedules', [ $this, 'add_cron_schedule' ] );
         add_action( self::CRON_HOOK, [ $this, 'handle_healthcheck' ] );
@@ -777,6 +778,27 @@ class ISXM_Background {
 
         self::reset_jobs();
         wp_send_json_success( self::status_payload() );
+    }
+
+    /**
+     * "Clear old migration data" button. Holds the start lock so a Migrate
+     * started at the same moment cannot have its fresh rows truncated.
+     */
+    public function ajax_migration_clear() {
+        $this->guard();
+        if ( ! self::claim( self::START_LOCK, self::START_LOCK_TTL ) ) {
+            wp_send_json_error( [ 'message' => __( 'Another start request is in progress — wait a moment and try again', 'cargo' ) ] );
+        }
+        try {
+            $result = ISXM_Migration_Store::clear_now();
+        } catch ( RuntimeException $e ) {
+            self::release( self::START_LOCK );
+            wp_send_json_error( [ 'message' => __( 'Could not clear the migration data — check the database user can TRUNCATE/DELETE', 'cargo' ) ] );
+        }
+        // Released before responding: wp_send_json_*() dies, skipping finally.
+        self::release( self::START_LOCK );
+        $result['label'] = ISXM_Migration_Store::size_label( $result );
+        wp_send_json_success( $result );
     }
 
     /**

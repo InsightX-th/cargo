@@ -1003,5 +1003,21 @@ $live = ISXM_Job::start( 'migrate', 0, 'run|' ); $fill( $live->run_id, 2 );
 ISXM_Migration_Store::purge();
 t( 'A run started before the purge runs keeps its rows', $rows( $live->run_id ) === 2 && $rows() === 2 );
 
+group( 'Clear old migration data button' );
+$job = migration_fixture( 0 ); $job->finish( ISXM_Job::STATE_DONE );
+$fill( 'rOLD1', 6 ); $fill( 'rOLD2', 4 );
+t( 'Card shows the table size', ISXM_Migration_Store::stats() === [ 'rows' => 10, 'bytes' => 1000 ] && ISXM_Migration_Store::size_label( ISXM_Migration_Store::stats() ) === '≈ 10 rows · 1.0 KB' );
+$GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] = time();
+$r = ISXM_Migration_Store::clear_now();
+t( 'No run to resume: whole table truncated at once', $r['mode'] === 'truncate' && $r['done'] && $rows() === 0 && $r['rows'] === 0, json_encode( $r ) );
+t( '...and the background purge is no longer queued', ! isset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] ) );
+$live = ISXM_Job::start( 'migrate', 0, 'run|' ); $fill( $live->run_id, 3 ); $fill( 'rOLD3', 5 ); $live->finish( ISXM_Job::STATE_PAUSED );
+$r = ISXM_Migration_Store::clear_now();
+t( 'A paused run keeps its rows; only older runs go', $r['mode'] === 'chunked' && $r['done'] && $rows( $live->run_id ) === 3 && $rows() === 3 && ISXM_Migration_Store::has_live_run(), json_encode( $r ) );
+$db = $GLOBALS['wpdb']; $db->fail_query = '/^TRUNCATE/'; ISXM_Job::get( 'migrate' )->delete();
+$threw = false; try { ISXM_Migration_Store::clear_now(); } catch ( RuntimeException $e ) { $threw = true; }
+t( 'A failed TRUNCATE is reported, not silently "done"', $threw && $rows() === 3 );
+$db->fail_query = '';
+
 echo "\n{$GLOBALS['isxm_pass']} passed; {$GLOBALS['isxm_fail']} failed\n";
 exit( $GLOBALS['isxm_fail'] ? 1 : 0 );

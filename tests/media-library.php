@@ -166,13 +166,16 @@ t( 'Guest commenter: letters from the comment author', in_array( $letter( $av->f
 t( 'Unknown email: letters from the address', $letter( $av->filter_avatar_data( [], 'zoe@example.com' )['url'] )[0] === 'ZO' );
 if ( ! function_exists( 'sanitize_html_class' ) ) { function sanitize_html_class( $c ) { return preg_replace( '/[^A-Za-z0-9_-]/', '', (string) $c ); } }
 update_option( 'show_avatars', '1' );
-$html = $av->filter_pre_get_avatar( null, 7, [ 'size' => 48, 'width' => 48, 'height' => 48, 'class' => 'comment-av', 'alt' => '', 'force_display' => false ] );
-t( 'get_avatar(): an inline circle with two letters — no <img>, no URL, nothing stored', strpos( $html, '<span class="avatar avatar-48 photo isxs-letter-avatar comment-av"' ) === 0 && strpos( $html, '>SJ</span>' ) !== false
-    && stripos( $html, '<img' ) === false && stripos( $html, 'http' ) === false && strpos( $html, 'width:48px;height:48px' ) !== false && strpos( $html, 'border-radius:50%' ) !== false );
-t( 'Same person, same colour as the URL form', strpos( $html, 'hsl(' . ISXM_Letter_Avatars::hue( 'somchai@example.com' ) . ',' ) !== false );
-t( 'Accessible name is the person\'s name', strpos( $html, 'role="img" aria-label="somchai jaidee"' ) !== false );
+$html = $av->filter_pre_get_avatar( null, 7, [ 'size' => 96, 'width' => 96, 'height' => 96, 'class' => 'comment-av', 'alt' => '', 'force_display' => false, 'loading' => 'lazy' ] );
+preg_match( '/src="data:image\/svg\+xml;base64,([^"]+)"/', $html, $m64 ); $inner = isset( $m64[1] ) ? base64_decode( $m64[1] ) : '';
+t( 'get_avatar(): an <img> with the SVG inline — no URL to fetch, nothing stored', strpos( $html, '<img ' ) === 0 && strpos( $inner, '>SJ</text>' ) !== false && stripos( $html, 'http' ) === false );
+t( 'Keeps core\'s avatar classes and size attributes, so theme CSS (img.avatar { width: 24px }) can shrink it', strpos( $html, 'class="avatar avatar-96 photo isxs-letter-avatar comment-av"' ) !== false && strpos( $html, 'width="96"' ) !== false && strpos( $html, 'height="96"' ) !== false && strpos( $html, 'style=' ) === false );
+t( 'Lazy-load hint kept as core does', strpos( $html, 'loading="lazy"' ) !== false );
+t( 'Same person, same colour as the URL form', strpos( $inner, 'hsl(' . ISXM_Letter_Avatars::hue( 'somchai@example.com' ) . ',' ) !== false );
+t( 'Alt text is the person\'s name', strpos( $html, 'alt="somchai jaidee"' ) !== false );
 $c2 = new WP_Comment(); $c2->comment_author = '"><script>alert(1)</script>'; $c2->comment_author_email = '';
-t( 'Hostile commenter name is escaped', stripos( $av->filter_pre_get_avatar( null, $c2, [ 'size' => 32, 'force_display' => true ] ), '<script' ) === false );
+$hostile = $av->filter_pre_get_avatar( null, $c2, [ 'size' => 32, 'force_display' => true ] );
+t( 'Hostile commenter name is escaped', stripos( $hostile, '<script' ) === false && substr_count( $hostile, '<' ) === 1 );
 update_option( 'show_avatars', '' );
 t( 'Settings → Discussion "Show avatars" off: nothing shown, as core would', $av->filter_pre_get_avatar( null, 7, [ 'size' => 32, 'force_display' => false ] ) === false );
 update_option( 'show_avatars', '1' );

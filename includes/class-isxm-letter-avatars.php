@@ -4,8 +4,9 @@
  *
  * ISXM_Letter_Avatars — Every avatar becomes a coloured circle with the
  * person's initials (two letters). Nothing is stored, Gravatar is never
- * asked, and get_avatar() costs no request at all: the circle is inline
- * HTML (pre_get_avatar), cached along with the page. Pair with turning off
+ * asked, and get_avatar() costs no request at all: the circle is an <img>
+ * with the SVG inline as a data: URI (pre_get_avatar), cached along with
+ * the page. Pair with turning off
  * avatar storage in the social-login plugin. Stored profile pictures are
  * left untouched and come back if this is turned off.
  *
@@ -76,13 +77,18 @@ class ISXM_Letter_Avatars {
     }
 
     /**
-     * The inline circle. Keeps core's avatar classes so theme CSS (sizes,
-     * float, margins) still applies; the look itself is inline style.
+     * The circle as a real <img>, the way core prints avatars, with the SVG
+     * embedded as a data: URI — no file, no request, nothing stored. It has
+     * to stay an <img>: themes size avatars with CSS like
+     * `.header img.avatar { width: 24px }`, and 1.1.3's <span> ignored that
+     * and showed a 96px circle in the header. Built here rather than via
+     * get_avatar_data(), because core runs that URL through esc_url(), which
+     * drops data: URIs.
      *
      * @param string $initials Up to two letters (already cleaned).
      * @param int    $hue      0–359.
-     * @param array  $args     size / width / height / class / extra_attr.
-     * @param string $label    Accessible name.
+     * @param array  $args     size / width / height / class / extra_attr / loading.
+     * @param string $label    Alt text.
      * @return string
      */
     public static function html( $initials, $hue, array $args, $label ) {
@@ -92,15 +98,22 @@ class ISXM_Letter_Avatars {
         if ( ! empty( $args['class'] ) ) {
             $class = array_merge( $class, (array) $args['class'] );
         }
-        $style = sprintf(
-            'display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:%1$dpx;height:%2$dpx;'
-            . 'border-radius:50%%;background:hsl(%3$d,55%%,45%%);color:#fff;font-weight:600;font-size:%4$dpx;line-height:1;'
-            . 'overflow:hidden;white-space:nowrap;text-transform:uppercase;user-select:none;vertical-align:middle',
-            $w, $h, (int) $hue, max( 8, (int) round( min( $w, $h ) * 0.4 ) )
+        $src = 'data:image/svg+xml;base64,' . base64_encode( self::svg( $initials, $hue ) );
+        $extra = isset( $args['extra_attr'] ) ? (string) $args['extra_attr'] : '';
+        // As core: honour the lazy-load hint unless extra_attr already set one.
+        if ( in_array( $args['loading'] ?? null, [ 'lazy', 'eager' ], true ) && ! preg_match( '/\bloading\s*=/', $extra ) ) {
+            $extra .= ' loading="' . $args['loading'] . '"';
+        }
+        return sprintf(
+            '<img alt="%s" src="%s" class="%s" height="%d" width="%d" decoding="async" %s/>',
+            esc_attr( $label ),
+            $src, // base64 alphabet only — nothing to escape
+            esc_attr( implode( ' ', array_map( 'sanitize_html_class', $class ) ) ),
+            $h,
+            $w,
+            // Core's own escape hatch for extra attributes, passed through as core does.
+            $extra !== '' ? trim( $extra ) . ' ' : ''
         );
-        return '<span class="' . esc_attr( implode( ' ', array_map( 'sanitize_html_class', $class ) ) ) . '"'
-            . ' style="' . esc_attr( $style ) . '" role="img" aria-label="' . esc_attr( $label ) . '">'
-            . esc_html( $initials ) . '</span>';
     }
 
     /**

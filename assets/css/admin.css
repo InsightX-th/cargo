@@ -2383,6 +2383,37 @@
   gap: 8px;
   margin-top: 18px;
 }
+/* Confirm dialog on the Offload screen: × in the corner. */
+#isxs-confirm-modal .isxs-fm-dialog {
+  position: relative;
+}
+#isxs-confirm-modal h2 {
+  padding-right: 28px;
+}
+.isxs-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--isxs-muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.isxs-modal-close:hover,
+.isxs-modal-close:focus-visible {
+  background: var(--isxs-line);
+  color: inherit;
+  outline: none;
+}
+.isxs-migration-data-size {
+  margin: 4px 0 14px;
+  font-size: 15px;
+}
 
 /* ---- Access tab ---- */
 .isxs-fm-access-title {

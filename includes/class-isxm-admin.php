@@ -96,6 +96,13 @@ class ISXM_Admin {
                 'save'          => __( 'Save Settings', 'cargo' ),
                 'connSave'      => __( 'Save', 'cargo' ),
                 'testing'       => __( 'Testing…', 'cargo' ),
+                'clearTitle'    => __( 'Clear old migration data?', 'cargo' ),
+                'clearBody'     => __( 'Deletes the working notes of migrations that finished or were cancelled. Files on the bucket and URLs on the site are not touched. This cannot be undone', 'cargo' ),
+                'clearBodyKeep' => __( 'A migration that can still be resumed keeps its own data; only older runs are deleted', 'cargo' ),
+                'clearing'      => __( 'Clearing…', 'cargo' ),
+                'cleared'       => __( 'Old migration data cleared', 'cargo' ),
+                'clearedChunked' => __( 'Part cleared — the rest continues in the background', 'cargo' ),
+                'clearFailed'   => __( 'Could not clear the migration data', 'cargo' ),
                 'confirmCleanLocal' => __( "Delete the server copies of media already in the bucket?\n\nOnly files confirmed in the bucket are deleted; pages keep loading them from the bucket. Keep a backup first", 'cargo' ),
                 'confirmRemove' => __( "Remove all files from the bucket?\n\nFiles missing from the server will be downloaded back before removal, but always keep a backup first", 'cargo' ),
                 'working'       => __( 'Working…', 'cargo' ),
@@ -607,6 +614,21 @@ class ISXM_Admin {
                             false
                         ); ?>
 
+                        <?php $isxm_work = ISXM_Migration_Store::stats(); ?>
+                        <div class="isxs-card" id="isxs-migration-data">
+                            <div class="isxs-card-head"><h2><?php esc_html_e( 'Leftover Migration Data', 'cargo' ); ?></h2></div>
+                            <div class="isxs-card-body">
+                                <p class="isxs-hint"><?php esc_html_e( 'Working notes each Migrate run keeps in the database (which URL moved where). Runs that finished or were cancelled no longer need them, and a large table slows the database down', 'cargo' ); ?></p>
+                                <p class="isxs-migration-data-size"><strong data-migration-size>
+                                    <?php echo esc_html( ISXM_Migration_Store::size_label( $isxm_work ) ); ?>
+                                </strong></p>
+                                <?php if ( ISXM_Migration_Store::has_live_run() ) : ?>
+                                    <p class="isxs-hint"><?php esc_html_e( 'A migration that can still be resumed keeps its own data — only older runs are cleared', 'cargo' ); ?></p>
+                                <?php endif; ?>
+                                <button type="button" class="isxs-btn isxs-btn-danger" id="isxs-migration-clear" data-live="<?php echo ISXM_Migration_Store::has_live_run() ? '1' : '0'; ?>" <?php disabled( $isxm_work['rows'] === 0 && $isxm_work['bytes'] === 0 ); ?>><?php esc_html_e( 'Clear old data', 'cargo' ); ?></button>
+                            </div>
+                        </div>
+
                         </div>
                     </section>
 
@@ -637,6 +659,17 @@ class ISXM_Admin {
                     </section>
                 </main>
 
+            <div class="isxs-fm-modal" id="isxs-confirm-modal" hidden>
+                <div class="isxs-fm-dialog" role="dialog" aria-modal="true" aria-labelledby="isxs-confirm-title">
+                    <button type="button" class="isxs-modal-close" data-modal="cancel" aria-label="<?php esc_attr_e( 'Close', 'cargo' ); ?>">&times;</button>
+                    <h2 id="isxs-confirm-title"></h2>
+                    <div class="isxs-fm-modal-body"></div>
+                    <div class="isxs-fm-modal-actions">
+                        <button type="button" class="isxs-btn isxs-btn-ghost" data-modal="cancel"><?php esc_html_e( 'Cancel', 'cargo' ); ?></button>
+                        <button type="button" class="isxs-btn isxs-btn-danger" data-modal="ok"><?php esc_html_e( 'OK', 'cargo' ); ?></button>
+                    </div>
+                </div>
+            </div>
             <div class="isxs-toast" id="isxs-toast"></div>
         </div>
         <?php
