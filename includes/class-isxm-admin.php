@@ -96,6 +96,28 @@ class ISXM_Admin {
                 'save'          => __( 'Save Settings', 'cargo' ),
                 'connSave'      => __( 'Save', 'cargo' ),
                 'testing'       => __( 'Testing…', 'cargo' ),
+                'loading'       => __( 'Loading…', 'cargo' ),
+                'noData'        => __( 'No leftover migration data', 'cargo' ),
+                'loadFailed'    => __( 'Could not read the migration data', 'cargo' ),
+                'colRun'        => __( 'Run (started)', 'cargo' ),
+                'colStatus'     => __( 'Status', 'cargo' ),
+                'colTotal'      => __( 'Total', 'cargo' ),
+                'kindUrl'       => __( 'Links (url)', 'cargo' ),
+                'kindReplay'    => __( 'Already moved (replay)', 'cargo' ),
+                'kindGuid'      => __( 'GUID', 'cargo' ),
+                'kindCleanup'   => __( 'Files to delete (cleanup)', 'cargo' ),
+                'runLive'       => __( 'Current run — kept', 'cargo' ),
+                'runOld'        => __( 'Old run — can be cleared', 'cargo' ),
+                'unknownDate'   => __( 'Unknown date', 'cargo' ),
+                'colOld'        => __( 'Old URL', 'cargo' ),
+                'colNew'        => __( 'New URL', 'cargo' ),
+                'colUrl'        => __( 'URL', 'cargo' ),
+                'colMedia'      => __( 'Media', 'cargo' ),
+                'colFile'       => __( 'File', 'cargo' ),
+                'fileExists'    => __( 'Still on the server', 'cargo' ),
+                'fileGone'      => __( 'Already deleted', 'cargo' ),
+                /* translators: 1: kind name, 2: run start date */
+                'sampleTitle'   => __( '%1$s — run of %2$s', 'cargo' ),
                 'clearTitle'    => __( 'Clear old migration data?', 'cargo' ),
                 'clearBody'     => __( 'Deletes the working notes of migrations that finished or were cancelled. Files on the bucket and URLs on the site are not touched. This cannot be undone', 'cargo' ),
                 'clearBodyKeep' => __( 'A migration that can still be resumed keeps its own data; only older runs are deleted', 'cargo' ),
@@ -625,7 +647,24 @@ class ISXM_Admin {
                                 <?php if ( ISXM_Migration_Store::has_live_run() ) : ?>
                                     <p class="isxs-hint"><?php esc_html_e( 'A migration that can still be resumed keeps its own data — only older runs are cleared', 'cargo' ); ?></p>
                                 <?php endif; ?>
-                                <button type="button" class="isxs-btn isxs-btn-danger" id="isxs-migration-clear" data-live="<?php echo ISXM_Migration_Store::has_live_run() ? '1' : '0'; ?>" <?php disabled( $isxm_work['rows'] === 0 && $isxm_work['bytes'] === 0 ); ?>><?php esc_html_e( 'Clear old data', 'cargo' ); ?></button>
+                                <div class="isxs-migration-data-actions">
+                                    <button type="button" class="isxs-btn isxs-btn-ghost" id="isxs-migration-details-toggle" aria-expanded="false" aria-controls="isxs-migration-details"><?php esc_html_e( 'View details', 'cargo' ); ?></button>
+                                    <button type="button" class="isxs-btn isxs-btn-danger" id="isxs-migration-clear" data-live="<?php echo ISXM_Migration_Store::has_live_run() ? '1' : '0'; ?>" <?php disabled( $isxm_work['rows'] === 0 && $isxm_work['bytes'] === 0 ); ?>><?php esc_html_e( 'Clear old data', 'cargo' ); ?></button>
+                                </div>
+                                <div class="isxs-migration-details" id="isxs-migration-details" hidden>
+                                    <div class="isxs-table-scroll"><table class="isxs-migration-runs"></table></div>
+                                    <dl class="isxs-migration-kinds">
+                                        <dt><?php esc_html_e( 'Links (url)', 'cargo' ); ?></dt><dd><?php esc_html_e( 'Old URL → new URL of one file (an image has one row per size). Used to fix links in the database', 'cargo' ); ?></dd>
+                                        <dt><?php esc_html_e( 'Already moved (replay)', 'cargo' ); ?></dt><dd><?php esc_html_e( 'New URLs that are already correct, so a resumed run does not rewrite them twice', 'cargo' ); ?></dd>
+                                        <dt><?php esc_html_e( 'GUID', 'cargo' ); ?></dt><dd><?php esc_html_e( 'Media items whose GUID is updated when the migration finishes', 'cargo' ); ?></dd>
+                                        <dt><?php esc_html_e( 'Files to delete (cleanup)', 'cargo' ); ?></dt><dd><?php esc_html_e( 'Server copies deleted after the migration finishes (with Remove Local Media on)', 'cargo' ); ?></dd>
+                                    </dl>
+                                    <div class="isxs-migration-sample" hidden>
+                                        <h3 class="isxs-migration-sample-title"></h3>
+                                        <div class="isxs-table-scroll"><table class="isxs-migration-sample-table"></table></div>
+                                        <button type="button" class="isxs-btn isxs-btn-ghost isxs-migration-more" hidden><?php esc_html_e( 'Load more', 'cargo' ); ?></button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 

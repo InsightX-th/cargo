@@ -2005,4 +2005,141 @@
       .always(() => $btn.text(label));
   });
 
+
+  /* ------------------------------------------------------------------
+   * "View details" of the leftover migration data
+   * ---------------------------------------------------------------- */
+
+  const KINDS = [
+    ["url", "kindUrl"],
+    ["replay", "kindReplay"],
+    ["guid", "kindGuid"],
+    ["cleanup", "kindCleanup"],
+  ];
+  const $details = $("#isxs-migration-details");
+  const $sample = $details.find(".isxs-migration-sample");
+  let sampleQuery = null; // { run, kind, after, label }
+
+  const runDate = (ts) => {
+    if (!ts) return i18n.unknownDate;
+    try {
+      return new Intl.DateTimeFormat(cfg.locale || undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ts * 1000));
+    } catch (err) {
+      return new Date(ts * 1000).toLocaleString();
+    }
+  };
+  const num = (n) => Number(n || 0).toLocaleString();
+
+  const renderRuns = (runs) => {
+    const $table = $details.find(".isxs-migration-runs").empty();
+    if (!runs.length) {
+      $table.append($("<tbody>").append($("<tr>").append($("<td>").text(i18n.noData))));
+      return;
+    }
+    const $head = $("<tr>").append($("<th>").text(i18n.colRun), $("<th>").text(i18n.colStatus));
+    KINDS.forEach(([, key]) => $head.append($("<th>").addClass("is-num").text(i18n[key])));
+    $head.append($("<th>").addClass("is-num").text(i18n.colTotal));
+    const $body = $("<tbody>");
+    runs.forEach((run) => {
+      const date = runDate(run.started);
+      const $tr = $("<tr>").toggleClass("is-live", !!run.live).append(
+        $("<td>").text(date),
+        $("<td>").append($("<span>").addClass("isxs-run-badge").toggleClass("is-live", !!run.live).text(run.live ? i18n.runLive : i18n.runOld))
+      );
+      KINDS.forEach(([kind, key]) => {
+        const n = run.counts[kind] || 0;
+        const $td = $("<td>").addClass("is-num");
+        if (n > 0) {
+          $td.append(
+            $('<button type="button" class="isxs-linklike">')
+              .text(num(n))
+              .data({ run: run.run_id, kind, label: fmt(i18n.sampleTitle, i18n[key], date) })
+          );
+        } else {
+          $td.text("0");
+        }
+        $tr.append($td);
+      });
+      $tr.append($("<td>").addClass("is-num").append($("<strong>").text(num(run.total))));
+      $body.append($tr);
+    });
+    $table.append($("<thead>").append($head), $body);
+  };
+
+  const loadRuns = () => {
+    $details.find(".isxs-migration-runs").empty().append($("<tbody>").append($("<tr>").append($("<td>").text(i18n.loading))));
+    $sample.prop("hidden", true);
+    $.post(cfg.ajaxUrl, { action: "isxs_migration_breakdown", nonce: cfg.nonce })
+      .done((res) => {
+        if (res && res.success) renderRuns(res.data.runs || []);
+        else showToast((res && res.data && res.data.message) || i18n.loadFailed, true);
+      })
+      .fail(() => showToast(i18n.loadFailed, true));
+  };
+
+  const sampleCells = (kind, item) => {
+    if (kind === "url") return [$("<td>").text(item.old), $("<td>").text(item.new)];
+    if (kind === "replay") return [$("<td>").text(item.url)];
+    if (kind === "guid") {
+      const a = item.attachment || {};
+      const label = "#" + a.id + (a.title ? " — " + a.title : "");
+      return [$("<td>").append(a.edit ? $("<a>").attr({ href: a.edit, target: "_blank", rel: "noopener" }).text(label) : $("<span>").text(label))];
+    }
+    return [
+      $("<td>").text(item.path),
+      $("<td>").append($("<span>").addClass("isxs-run-badge").toggleClass("is-live", !!item.exists).text(item.exists ? i18n.fileExists : i18n.fileGone)),
+    ];
+  };
+  const sampleHead = (kind) => {
+    if (kind === "url") return [i18n.colOld, i18n.colNew];
+    if (kind === "replay") return [i18n.colUrl];
+    if (kind === "guid") return [i18n.colMedia];
+    return [i18n.colFile, i18n.colStatus];
+  };
+
+  const loadSample = (append) => {
+    const q = sampleQuery;
+    const $table = $sample.find(".isxs-migration-sample-table");
+    const $more = $sample.find(".isxs-migration-more").prop("disabled", true);
+    if (!append) {
+      $sample.find(".isxs-migration-sample-title").text(q.label);
+      $table.empty().append(
+        $("<thead>").append($("<tr>").append(sampleHead(q.kind).map((h) => $("<th>").text(h)))),
+        $("<tbody>").append($("<tr>").append($("<td>").text(i18n.loading)))
+      );
+      $sample.prop("hidden", false);
+    }
+    $.post(cfg.ajaxUrl, { action: "isxs_migration_sample", nonce: cfg.nonce, run: q.run, kind: q.kind, after: q.after })
+      .done((res) => {
+        if (q !== sampleQuery) return; // another cell was clicked meanwhile
+        if (!res || !res.success) {
+          showToast((res && res.data && res.data.message) || i18n.loadFailed, true);
+          return;
+        }
+        const $body = $table.find("tbody");
+        if (!append) $body.empty();
+        res.data.items.forEach((item) => $body.append($("<tr>").append(sampleCells(q.kind, item))));
+        q.after = res.data.next_after;
+        $more.prop("hidden", !res.data.more).prop("disabled", false);
+      })
+      .fail(() => showToast(i18n.loadFailed, true));
+  };
+
+  $("#isxs-migration-details-toggle").on("click", (e) => {
+    const open = $details.prop("hidden");
+    $details.prop("hidden", !open);
+    $(e.currentTarget).attr("aria-expanded", open ? "true" : "false");
+    if (open) loadRuns();
+  });
+  $details.on("click", ".isxs-linklike", (e) => {
+    const d = $(e.currentTarget).data();
+    sampleQuery = { run: d.run, kind: d.kind, after: 0, label: d.label };
+    loadSample(false);
+  });
+  $details.on("click", ".isxs-migration-more", () => sampleQuery && loadSample(true));
+  // After a clear, the open panel would show rows that no longer exist.
+  $(document).ajaxSuccess((event, xhr, settings) => {
+    if (!$details.prop("hidden") && String(settings.data || "").indexOf("action=isxs_migration_clear") !== -1) loadRuns();
+  });
+
 })(jQuery);

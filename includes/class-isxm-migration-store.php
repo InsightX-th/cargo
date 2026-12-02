@@ -150,6 +150,81 @@ class ISXM_Migration_Store {
         return sprintf( __( '≈ %1$s rows · %2$s', 'cargo' ), number_format_i18n( $stats['rows'] ), size_format( $stats['bytes'], 1 ) ?: '0 B' );
     }
 
+    /** The kinds of work row a run writes, in the order the details table shows them. */
+    const KINDS = [ 'url', 'replay', 'guid', 'cleanup' ];
+
+    /**
+     * Row counts per run and kind for the "View details" panel. One GROUP BY
+     * the `pending` (run_id,kind,id) index answers on its own — still a few
+     * seconds over millions of rows, so it only runs when asked for.
+     *
+     * @return array<int,array{run_id:string,started:int,live:bool,counts:array<string,int>,total:int}>
+     */
+    public static function breakdown() {
+        global $wpdb;
+        if ( (int) get_option( self::VERSION_OPTION ) !== 1 ) return [];
+        $rows = self::check( $wpdb->get_results( 'SELECT run_id, kind, COUNT(*) AS n FROM ' . self::table( 'work' ) . ' GROUP BY run_id, kind' ) );
+        $live = self::live_run();
+        $runs = [];
+        foreach ( $rows as $row ) {
+            $id = (string) $row->run_id;
+            if ( ! isset( $runs[ $id ] ) ) {
+                $runs[ $id ] = [ 'run_id' => $id, 'started' => self::run_started( $id ), 'live' => $id === $live, 'counts' => array_fill_keys( self::KINDS, 0 ), 'total' => 0 ];
+            }
+            $runs[ $id ]['counts'][ (string) $row->kind ] = (int) $row->n;
+            $runs[ $id ]['total'] += (int) $row->n;
+        }
+        usort( $runs, function ( $a, $b ) { return $b['started'] <=> $a['started']; } );
+        return $runs;
+    }
+
+    /**
+     * When a run began, read back from its id ('r' + base36 time() + 8
+     * random characters — see ISXM_Job::start()). 0 when the id has another shape.
+     */
+    public static function run_started( $run_id ) {
+        return preg_match( '/^r([0-9a-z]+)[0-9a-zA-Z]{8}$/', (string) $run_id, $m ) ? (int) base_convert( $m[1], 36, 10 ) : 0;
+    }
+
+    /**
+     * A page of one run's rows of one kind, decoded for display.
+     *
+     * @param string $run
+     * @param string $kind  One of KINDS.
+     * @param int    $after Last id already shown.
+     * @param int    $limit
+     * @return array{items:array,next_after:int,more:bool}
+     */
+    public static function sample( $run, $kind, $after = 0, $limit = 20 ) {
+        if ( ! in_array( $kind, self::KINDS, true ) ) {
+            throw new InvalidArgumentException( 'Unknown migration work kind.' );
+        }
+        $rows  = self::rows( (string) $run, $kind, (int) $after, (int) $limit + 1 );
+        $more  = count( $rows ) > $limit;
+        $rows  = array_slice( $rows, 0, $limit );
+        $items = [];
+        foreach ( $rows as $row ) {
+            $data = json_decode( (string) $row->payload, true );
+            $data = is_array( $data ) ? $data : [];
+            $item = [ 'id' => (int) $row->id ];
+            if ( $kind === 'url' ) {
+                $item += [ 'old' => (string) ( $data['old'] ?? '' ), 'new' => (string) ( $data['new'] ?? '' ) ];
+            } elseif ( $kind === 'replay' ) {
+                $item['url'] = (string) ( $data['new'] ?? '' );
+            } elseif ( $kind === 'guid' ) {
+                $aid = (int) ( $data['id'] ?? 0 );
+                $item['attachment'] = [ 'id' => $aid, 'title' => $aid ? (string) get_the_title( $aid ) : '', 'edit' => $aid ? (string) get_edit_post_link( $aid, 'raw' ) : '' ];
+            } else {
+                $path = (string) ( $data['path'] ?? '' );
+                $root = wp_normalize_path( ABSPATH );
+                $show = strpos( wp_normalize_path( $path ), $root ) === 0 ? substr( wp_normalize_path( $path ), strlen( $root ) ) : $path;
+                $item += [ 'path' => $show, 'exists' => $path !== '' && is_file( $path ) ];
+            }
+            $items[] = $item;
+        }
+        return [ 'items' => $items, 'next_after' => $rows ? (int) end( $rows )->id : (int) $after, 'more' => $more ];
+    }
+
     /** Whether a migrate run that may still resume exists (its rows are kept). */
     public static function has_live_run() {
         return self::live_run() !== '';

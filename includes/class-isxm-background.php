@@ -105,6 +105,8 @@ class ISXM_Background {
         add_action( 'wp_ajax_isxs_job_status', [ $this, 'ajax_status' ] );
         add_action( 'wp_ajax_isxs_job_tick', [ $this, 'ajax_tick' ] );
         add_action( 'wp_ajax_isxs_migration_clear', [ $this, 'ajax_migration_clear' ] );
+        add_action( 'wp_ajax_isxs_migration_breakdown', [ $this, 'ajax_migration_breakdown' ] );
+        add_action( 'wp_ajax_isxs_migration_sample', [ $this, 'ajax_migration_sample' ] );
 
         add_filter( 'cron_schedules', [ $this, 'add_cron_schedule' ] );
         add_action( self::CRON_HOOK, [ $this, 'handle_healthcheck' ] );
@@ -799,6 +801,34 @@ class ISXM_Background {
         self::release( self::START_LOCK );
         $result['label'] = ISXM_Migration_Store::size_label( $result );
         wp_send_json_success( $result );
+    }
+
+    /** "View details": row counts per run and kind. */
+    public function ajax_migration_breakdown() {
+        $this->guard();
+        try {
+            wp_send_json_success( [ 'runs' => ISXM_Migration_Store::breakdown() ] );
+        } catch ( RuntimeException $e ) {
+            wp_send_json_error( [ 'message' => __( 'Could not read the migration data', 'cargo' ) ] );
+        }
+    }
+
+    /** "View details": a page of one run's rows of one kind. */
+    public function ajax_migration_sample() {
+        $this->guard();
+        // phpcs:disable WordPress.Security.NonceVerification -- checked in guard()
+        // Not sanitize_key(): it lowercases, and run ids carry upper-case letters.
+        $run   = isset( $_POST['run'] ) ? preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_POST['run'] ) ) : '';
+        $kind  = isset( $_POST['kind'] ) ? sanitize_key( wp_unslash( $_POST['kind'] ) ) : '';
+        $after = isset( $_POST['after'] ) ? absint( $_POST['after'] ) : 0;
+        // phpcs:enable
+        try {
+            wp_send_json_success( ISXM_Migration_Store::sample( $run, $kind, $after ) );
+        } catch ( InvalidArgumentException $e ) {
+            wp_send_json_error( [ 'message' => __( 'Unknown tool', 'cargo' ) ], 400 );
+        } catch ( RuntimeException $e ) {
+            wp_send_json_error( [ 'message' => __( 'Could not read the migration data', 'cargo' ) ] );
+        }
     }
 
     /**

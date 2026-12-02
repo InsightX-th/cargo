@@ -2435,3 +2435,95 @@ msgstr "ล้างข้อมูลงาน Migrate ไม่สำเร็
 #: includes/class-isxm-background.php
 msgid "Could not clear the migration data — check the database user can TRUNCATE/DELETE"
 msgstr "ล้างข้อมูลงาน Migrate ไม่สำเร็จ ตรวจว่า user ของฐานข้อมูลมีสิทธิ์ TRUNCATE/DELETE"
+
+#: includes/class-isxm-admin.php
+msgid "View details"
+msgstr "ดูรายละเอียด"
+
+#: includes/class-isxm-admin.php
+msgid "Links (url)"
+msgstr "ลิงก์ (url)"
+
+#: includes/class-isxm-admin.php
+msgid "Old URL → new URL of one file (an image has one row per size). Used to fix links in the database"
+msgstr "URL เดิม → URL ใหม่ของไฟล์ 1 ไฟล์ (รูป 1 รูปมีหลายแถวตามขนาดย่อ) ใช้ตอนแก้ลิงก์ในฐานข้อมูล"
+
+#: includes/class-isxm-admin.php
+msgid "Already moved (replay)"
+msgstr "กันแก้ซ้ำ (replay)"
+
+#: includes/class-isxm-admin.php
+msgid "New URLs that are already correct, so a resumed run does not rewrite them twice"
+msgstr "URL ใหม่ที่ถูกต้องแล้ว ใช้กันไม่ให้แก้ซ้ำตอนกด Resume"
+
+#: includes/class-isxm-admin.php
+msgid "GUID"
+msgstr "GUID"
+
+#: includes/class-isxm-admin.php
+msgid "Media items whose GUID is updated when the migration finishes"
+msgstr "รูปที่ต้องแก้ GUID ตอนย้ายเสร็จ"
+
+#: includes/class-isxm-admin.php
+msgid "Files to delete (cleanup)"
+msgstr "ไฟล์ที่จะลบ (cleanup)"
+
+#: includes/class-isxm-admin.php
+msgid "Server copies deleted after the migration finishes (with Remove Local Media on)"
+msgstr "ไฟล์บน server ที่จะลบหลังย้ายเสร็จ (เมื่อเปิด Remove Local Media)"
+
+#: includes/class-isxm-admin.php
+msgid "Load more"
+msgstr "โหลดเพิ่ม"
+
+#: includes/class-isxm-admin.php
+msgid "No leftover migration data"
+msgstr "ไม่มีข้อมูลงาน Migrate ค้าง"
+
+#: includes/class-isxm-admin.php
+msgid "Could not read the migration data"
+msgstr "อ่านข้อมูลงาน Migrate ไม่สำเร็จ"
+
+#: includes/class-isxm-admin.php
+msgid "Run (started)"
+msgstr "รอบ (เริ่มเมื่อ)"
+
+#: includes/class-isxm-admin.php
+msgid "Status"
+msgstr "สถานะ"
+
+#: includes/class-isxm-admin.php
+msgid "Total"
+msgstr "รวม"
+
+#: includes/class-isxm-admin.php
+msgid "Current run — kept"
+msgstr "งานปัจจุบัน — เก็บไว้"
+
+#: includes/class-isxm-admin.php
+msgid "Old run — can be cleared"
+msgstr "รอบเก่า — ล้างได้"
+
+#: includes/class-isxm-admin.php
+msgid "Unknown date"
+msgstr "ไม่ทราบวันที่"
+
+#: includes/class-isxm-admin.php
+msgid "Old URL"
+msgstr "URL เดิม"
+
+#: includes/class-isxm-admin.php
+msgid "New URL"
+msgstr "URL ใหม่"
+
+#: includes/class-isxm-admin.php
+msgid "Still on the server"
+msgstr "ยังอยู่บน server"
+
+#: includes/class-isxm-admin.php
+msgid "Already deleted"
+msgstr "ลบแล้ว"
+
+#: includes/class-isxm-admin.php
+msgid "%1$s — run of %2$s"
+msgstr "%1$s — รอบวันที่ %2$s"

@@ -2782,3 +2782,100 @@
     animation: none;
   }
 }
+
+/* ---- Leftover migration data: details panel ---- */
+.isxs-migration-data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.isxs-migration-details {
+  margin-top: 16px;
+  border-top: 1px solid var(--isxs-line);
+  padding-top: 14px;
+}
+.isxs-table-scroll {
+  overflow-x: auto;
+}
+.isxs-migration-runs,
+.isxs-migration-sample-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.isxs-migration-runs th,
+.isxs-migration-runs td,
+.isxs-migration-sample-table th,
+.isxs-migration-sample-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--isxs-line);
+  text-align: left;
+  vertical-align: top;
+}
+.isxs-migration-runs th,
+.isxs-migration-sample-table th {
+  color: var(--isxs-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.isxs-migration-runs .is-num {
+  text-align: right;
+  white-space: nowrap;
+}
+.isxs-migration-sample-table td {
+  word-break: break-all;
+  font-family: Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.isxs-run-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--isxs-line);
+  color: var(--isxs-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.isxs-run-badge.is-live {
+  background: var(--isxs-ok-soft);
+  color: var(--isxs-ok);
+}
+.isxs-linklike {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--isxs-accent);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.isxs-migration-kinds {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--isxs-muted);
+}
+.isxs-migration-kinds dt {
+  font-weight: 600;
+}
+.isxs-migration-kinds dd {
+  margin: 0;
+}
+.isxs-migration-sample {
+  margin-top: 18px;
+}
+.isxs-migration-sample-title {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.isxs-migration-more {
+  margin-top: 10px;
+}
+@media (max-width: 600px) {
+  .isxs-migration-kinds {
+    grid-template-columns: 1fr;
+  }
+}

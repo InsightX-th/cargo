@@ -1019,5 +1019,37 @@ $threw = false; try { ISXM_Migration_Store::clear_now(); } catch ( RuntimeExcept
 t( 'A failed TRUNCATE is reported, not silently "done"', $threw && $rows() === 3 );
 $db->fail_query = '';
 
+group( 'View details of the leftover migration data' );
+if ( ! function_exists( 'get_the_title' ) ) { function get_the_title( $id ) { return 'Photo ' . $id; } }
+if ( ! function_exists( 'get_edit_post_link' ) ) { function get_edit_post_link( $id ) { return 'https://example.com/wp-admin/post.php?post=' . $id . '&action=edit'; } }
+$job = migration_fixture( 0 ); $job->finish( ISXM_Job::STATE_PAUSED );
+$old = 'r' . base_convert( '1764000000', 10, 36 ) . 'AbCd1234';
+t( 'Run start time read back from its id', ISXM_Migration_Store::run_started( $old ) === 1764000000 && ISXM_Migration_Store::run_started( 'legacy-run' ) === 0 );
+$put = function ( $run, $kind, $key, $data ) { ISXM_Migration_Store::put( $run, $kind, $key, $data ); };
+for ( $i = 1; $i <= 25; $i++ ) $put( $old, 'url', "u$i", [ 'old' => "https://example.com/wp-content/uploads/p$i.jpg", 'new' => "https://cdn.test/p$i.jpg" ] );
+$put( $old, 'replay', 'https://cdn.test/p1.jpg', [ 'old' => 'https://cdn.test/p1.jpg', 'new' => 'https://cdn.test/p1.jpg' ] );
+$put( $old, 'guid', 7, [ 'id' => 7 ] );
+@mkdir( ABSPATH . 'wp-content/uploads', 0777, true ); $kept = ABSPATH . 'wp-content/uploads/kept.jpg'; file_put_contents( $kept, 'x' );
+$put( $old, 'cleanup', $kept, [ 'path' => $kept, 'hash' => 'h', 'covered' => true ] );
+$put( $old, 'cleanup', ABSPATH . 'wp-content/uploads/gone.jpg', [ 'path' => ABSPATH . 'wp-content/uploads/gone.jpg', 'hash' => 'h', 'covered' => true ] );
+$put( $job->run_id, 'url', 'x', [ 'old' => 'a', 'new' => 'b' ] );
+$runs = ISXM_Migration_Store::breakdown();
+$byId = array_column( $runs, null, 'run_id' );
+t( 'Counts per run and kind', count( $runs ) === 2 && $byId[ $old ]['counts'] === [ 'url' => 25, 'replay' => 1, 'guid' => 1, 'cleanup' => 2 ] && $byId[ $old ]['total'] === 29, json_encode( $runs ) );
+t( 'The paused run is marked live (kept), the older one is not', $byId[ $job->run_id ]['live'] === true && $byId[ $old ]['live'] === false );
+t( 'Newest run first', $runs[0]['run_id'] === $job->run_id );
+$p1 = ISXM_Migration_Store::sample( $old, 'url', 0 );
+$p2 = ISXM_Migration_Store::sample( $old, 'url', $p1['next_after'] );
+t( 'url rows: old → new, 20 per page, then the rest', count( $p1['items'] ) === 20 && $p1['more'] && $p1['items'][0]['old'] === 'https://example.com/wp-content/uploads/p1.jpg' && $p1['items'][0]['new'] === 'https://cdn.test/p1.jpg' && count( $p2['items'] ) === 5 && ! $p2['more'] );
+t( 'Pages never repeat a row', ! array_intersect( array_column( $p1['items'], 'id' ), array_column( $p2['items'], 'id' ) ) );
+t( 'replay rows show the URL', ISXM_Migration_Store::sample( $old, 'replay' )['items'][0]['url'] === 'https://cdn.test/p1.jpg' );
+$g = ISXM_Migration_Store::sample( $old, 'guid' )['items'][0]['attachment'];
+t( 'guid rows show the media item with an edit link', $g['id'] === 7 && $g['title'] === 'Photo 7' && strpos( $g['edit'], 'post=7' ) !== false );
+$c = ISXM_Migration_Store::sample( $old, 'cleanup' )['items'];
+t( 'cleanup rows: path relative to the site, and whether the file is still there', $c[0]['path'] === 'wp-content/uploads/kept.jpg' && $c[0]['exists'] === true && $c[1]['exists'] === false );
+$bad = false; try { ISXM_Migration_Store::sample( $old, 'payload; DROP' ); } catch ( InvalidArgumentException $e ) { $bad = true; }
+t( 'Unknown kind refused', $bad );
+@unlink( $kept );
+
 echo "\n{$GLOBALS['isxm_pass']} passed; {$GLOBALS['isxm_fail']} failed\n";
 exit( $GLOBALS['isxm_fail'] ? 1 : 0 );
