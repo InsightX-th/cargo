@@ -443,7 +443,7 @@ class ISXM_Admin {
                             </div>
                             <div class="isxs-card-body">
                                     <?php $this->toggle( 'disable_thumbnails', $s['disable_thumbnails'], __( 'Disable intermediate image sizes', 'cargo' ), __( 'Stop WordPress from generating resized copies, so each upload is a single file in the bucket. Responsive images (srcset) are no longer available. Suitable for headless sites that resize images themselves. Applies to new uploads only', 'cargo' ), 'warn' ); ?>
-                                    <?php $this->toggle( 'letter_avatars', $s['letter_avatars'], __( 'Letter avatars', 'cargo' ), __( 'Show every profile picture as a coloured circle with the person\'s first letter. Nothing is stored or loaded from Gravatar; stored profile pictures are kept and return if this is turned off', 'cargo' ) ); ?>
+                                    <?php $this->toggle( 'letter_avatars', $s['letter_avatars'], __( 'Letter avatars', 'cargo' ), __( 'Show every profile picture as a coloured circle with the person\'s initials (two letters), drawn in the page itself. Nothing is stored or loaded from Gravatar; stored profile pictures are kept and return if this is turned off', 'cargo' ) ); ?>
                             </div>
                         </div>
                         <div class="isxs-pdf-wrap">

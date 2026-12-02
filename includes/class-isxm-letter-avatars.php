@@ -3,15 +3,17 @@
  * Copyright (C) 2026 InsightX. GPLv3 or later. Original work by InsightX.
  *
  * ISXM_Letter_Avatars — Every avatar becomes a coloured circle with the
- * person's first letter. Nothing is stored and Gravatar is never asked:
- * the picture is a small SVG this site serves itself from
- * /?isxs_avatar=<letter>&h=<hue> (pair with turning off avatar storage in
- * the social-login plugin). Stored profile pictures are left untouched and
- * come back if this is turned off.
+ * person's initials (two letters). Nothing is stored, Gravatar is never
+ * asked, and get_avatar() costs no request at all: the circle is inline
+ * HTML (pre_get_avatar), cached along with the page. Pair with turning off
+ * avatar storage in the social-login plugin. Stored profile pictures are
+ * left untouched and come back if this is turned off.
  *
- * A real http(s) URL rather than a data: URI on purpose — get_avatar()
- * passes the URL through esc_url(), which drops the data: scheme and left
- * a broken image in 0.2.37.
+ * Callers that need an image URL (get_avatar_url(), REST API) get
+ * /?isxs_avatar=<letters>&h=<hue>, a small SVG this site draws on the fly.
+ * A real http(s) URL rather than a data: URI on purpose — esc_url() drops
+ * the data: scheme and left a broken image in 0.2.37. Until 1.1.3 every
+ * avatar went through that URL, so each one booted WordPress again.
  *
  * @since 0.2.37
  */
@@ -26,6 +28,11 @@ class ISXM_Letter_Avatars {
         // Last word on the URL: runs after social-login / avatar plugins
         // that set their own (stored) picture in pre_get_avatar_data.
         add_filter( 'get_avatar_data', [ $this, 'filter_avatar_data' ], PHP_INT_MAX, 2 );
+        // get_avatar() — comments, reviews, the admin bar — gets the circle as
+        // plain HTML: no image file, no request, nothing stored, cached with
+        // the page itself. The URL above stays for callers that need one
+        // (get_avatar_url(), the REST API, some themes).
+        add_filter( 'pre_get_avatar', [ $this, 'filter_pre_get_avatar' ], PHP_INT_MAX, 3 );
         // Served whether or not the toggle is on, so a URL already sitting
         // in a page cache keeps rendering after it is switched off.
         if ( self::is_image_request( $_GET, is_admin() ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- public, read-only image
@@ -43,9 +50,57 @@ class ISXM_Letter_Avatars {
             return $args;
         }
         list( $name, $seed ) = self::identify( $id_or_email );
-        $args['url']          = self::url( self::initial( $name ), self::hue( $seed ) );
+        $args['url']          = self::url( self::initials( $name ), self::hue( $seed ) );
         $args['found_avatar'] = true;
         return $args;
+    }
+
+    /**
+     * Filter: pre_get_avatar. The whole avatar as an inline circle.
+     *
+     * @param string|null $avatar      HTML from an earlier filter, or null.
+     * @param mixed       $id_or_email See filter_avatar_data().
+     * @param array       $args        get_avatar() arguments, defaults merged.
+     * @return string|null|false
+     */
+    public function filter_pre_get_avatar( $avatar, $id_or_email, $args ) {
+        if ( ! ISXM_Settings::get( 'letter_avatars' ) ) {
+            return $avatar;
+        }
+        // Same switch core honours right after this filter.
+        if ( empty( $args['force_display'] ) && ! get_option( 'show_avatars' ) ) {
+            return false;
+        }
+        list( $name, $seed ) = self::identify( $id_or_email );
+        return self::html( self::initials( $name ), self::hue( $seed ), is_array( $args ) ? $args : [], (string) ( $args['alt'] ?? '' ) !== '' ? (string) $args['alt'] : $name );
+    }
+
+    /**
+     * The inline circle. Keeps core's avatar classes so theme CSS (sizes,
+     * float, margins) still applies; the look itself is inline style.
+     *
+     * @param string $initials Up to two letters (already cleaned).
+     * @param int    $hue      0–359.
+     * @param array  $args     size / width / height / class / extra_attr.
+     * @param string $label    Accessible name.
+     * @return string
+     */
+    public static function html( $initials, $hue, array $args, $label ) {
+        $w = max( 1, (int) ( $args['width'] ?? $args['size'] ?? 96 ) );
+        $h = max( 1, (int) ( $args['height'] ?? $args['size'] ?? 96 ) );
+        $class = [ 'avatar', 'avatar-' . (int) ( $args['size'] ?? $w ), 'photo', 'isxs-letter-avatar' ];
+        if ( ! empty( $args['class'] ) ) {
+            $class = array_merge( $class, (array) $args['class'] );
+        }
+        $style = sprintf(
+            'display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:%1$dpx;height:%2$dpx;'
+            . 'border-radius:50%%;background:hsl(%3$d,55%%,45%%);color:#fff;font-weight:600;font-size:%4$dpx;line-height:1;'
+            . 'overflow:hidden;white-space:nowrap;text-transform:uppercase;user-select:none;vertical-align:middle',
+            $w, $h, (int) $hue, max( 8, (int) round( min( $w, $h ) * 0.4 ) )
+        );
+        return '<span class="' . esc_attr( implode( ' ', array_map( 'sanitize_html_class', $class ) ) ) . '"'
+            . ' style="' . esc_attr( $style ) . '" role="img" aria-label="' . esc_attr( $label ) . '">'
+            . esc_html( $initials ) . '</span>';
     }
 
     /**
@@ -92,7 +147,7 @@ class ISXM_Letter_Avatars {
      */
     public static function clean_initial( $value ) {
         $value = (string) $value;
-        return ( strlen( $value ) <= 16 && preg_match( '/^[\p{L}\p{N}]\p{M}*$/u', $value ) ) ? $value : '?';
+        return ( strlen( $value ) <= 24 && preg_match( '/^(?:[\p{L}\p{N}]\p{M}*){1,2}$/u', $value ) ) ? $value : '?';
     }
 
     public static function clean_hue( $value ) {
@@ -105,7 +160,7 @@ class ISXM_Letter_Avatars {
     public static function svg( $initial, $hue ) {
         return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
             . '<circle cx="32" cy="32" r="32" fill="hsl(' . (int) $hue . ',55%,45%)"/>'
-            . '<text x="32" y="32" dy=".35em" text-anchor="middle" fill="#fff" font-size="28" font-weight="600"'
+            . '<text x="32" y="32" dy=".35em" text-anchor="middle" fill="#fff" font-size="24" font-weight="600"'
             . ' font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',Tahoma,sans-serif">'
             . htmlspecialchars( (string) $initial, ENT_XML1 | ENT_QUOTES, 'UTF-8' ) . '</text></svg>';
     }
@@ -142,17 +197,28 @@ class ISXM_Letter_Avatars {
     }
 
     /**
-     * First letter, upper-cased. Thai leading vowels (เ แ โ ใ ไ) are skipped
-     * and vowel/tone marks dropped, so "เกศินี" shows ก and "นิดา" shows น —
-     * a lone consonant reads cleanly in a small circle. "?" when nothing
-     * usable is left.
+     * Two letters for the circle, upper-cased: first and last word's first
+     * letter ("Somchai Jaidee" → SJ, "สมชาย ใจดี" → สจ), or the first two
+     * letters of a single word ("John" → JO, "นิดา" → นด). Thai vowels and
+     * tone marks never count as letters (เ แ โ ใ ไ, า, ิ …), so "เกศินี"
+     * gives กศ. "?" when nothing usable is left.
      */
-    public static function initial( $name ) {
-        $name = trim( preg_replace( '/[^\p{L}\p{N}]+/u', ' ', (string) $name ) );
-        $name = preg_replace( '/^[\x{0E40}-\x{0E44}]+/u', '', $name );
-        if ( $name === '' || ! preg_match( '/^\X/u', $name, $m ) ) {
+    public static function initials( $name ) {
+        $words = preg_split( '/[^\p{L}\p{M}\p{N}]+/u', (string) $name, -1, PREG_SPLIT_NO_EMPTY );
+        $letters = [];
+        foreach ( (array) $words as $word ) {
+            // Only base letters: drop combining marks and every Thai vowel/tone sign.
+            $base = preg_replace( '/[\p{M}\x{0E30}-\x{0E3A}\x{0E40}-\x{0E4E}]+/u', '', $word );
+            if ( $base !== '' && preg_match_all( '/[\p{L}\p{N}]/u', $base, $m ) ) {
+                $letters[] = $m[0];
+            }
+        }
+        if ( ! $letters ) {
             return '?';
         }
-        return function_exists( 'mb_strtoupper' ) ? mb_strtoupper( $m[0], 'UTF-8' ) : strtoupper( $m[0] );
+        $pick = count( $letters ) > 1
+            ? $letters[0][0] . end( $letters )[0]
+            : implode( '', array_slice( $letters[0], 0, 2 ) );
+        return function_exists( 'mb_strtoupper' ) ? mb_strtoupper( $pick, 'UTF-8' ) : strtoupper( $pick );
     }
 }

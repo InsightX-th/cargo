@@ -183,6 +183,8 @@ class ISXM_Job {
         ] );
         $job->total = (int) $total;
         $job->save();
+        // A new migrate run makes every earlier run's work rows dead weight.
+        if ( $tool === 'migrate' ) ISXM_Migration_Store::schedule_purge();
         return $job;
     }
 
@@ -332,6 +334,7 @@ class ISXM_Job {
         // completed migration's totals so the header widget can still say
         // "100% Migrated" afterwards.
         if ( $state === self::STATE_DONE && $this->tool === 'migrate' ) {
+            ISXM_Migration_Store::schedule_purge();
             update_option( self::MIGRATE_LAST_OPTION, [
                 'processed' => (int) $this->processed,
                 'total'     => (int) max( $this->total, $this->processed ),
@@ -380,6 +383,8 @@ class ISXM_Job {
         }
         delete_option( self::OPTION_PREFIX . $this->tool );
         self::clear_signal( $this->tool );
+        // Cancel and Reset drop the record — its work rows go with it.
+        if ( $this->tool === 'migrate' ) ISXM_Migration_Store::schedule_purge();
     }
 
     /**

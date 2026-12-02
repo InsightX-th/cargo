@@ -115,8 +115,14 @@ function wp_check_filetype( $filename ) {
 }
 function wp_cache_get( $key, $group = '' ) { return $GLOBALS['isxm_t']['cache'][ $group ][ $key ] ?? false; }
 function wp_cache_set( $key, $value, $group = '', $expire = 0 ) { $GLOBALS['isxm_t']['cache'][ $group ][ $key ] = $value; return true; }
-function wp_cache_delete() { return true; }
+function wp_cache_delete( $key = '', $group = '' ) { unset( $GLOBALS['isxm_t']['cache'][ $group ][ $key ] ); return true; }
+function wp_cache_get_multiple( $keys, $group = '' ) { $out = array(); foreach ( $keys as $k ) $out[ $k ] = wp_cache_get( $k, $group ); return $out; }
+function wp_cache_set_multiple( $data, $group = '', $expire = 0 ) { foreach ( $data as $k => $v ) wp_cache_set( $k, $v, $group ); return array_fill_keys( array_keys( $data ), true ); }
 function _prime_post_caches() {}
+function wp_next_scheduled( $hook ) { return $GLOBALS['isxm_t']['cron'][ $hook ] ?? false; }
+function wp_schedule_event( $ts = 0, $recurrence = '', $hook = '' ) { if ( $hook !== '' ) $GLOBALS['isxm_t']['cron'][ $hook ] = $ts; return true; }
+function wp_clear_scheduled_hook( $hook = '' ) { unset( $GLOBALS['isxm_t']['cron'][ $hook ] ); }
+function wp_schedule_single_event( $ts = 0, $hook = '', $args = array() ) { if ( $hook !== '' ) $GLOBALS['isxm_t']['cron'][ $hook ] = $ts; return true; }
 function wp_list_pluck( $list, $field ) { return array_map( function ( $row ) use ( $field ) { return is_object( $row ) ? $row->$field : $row[ $field ]; }, $list ); }
 function wp_get_attachment_metadata( $id ) { return get_post_meta( $id, '_wp_attachment_metadata', true ); }
 function wp_delete_file( $file ) { @unlink( $file ); }

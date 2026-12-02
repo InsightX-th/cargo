@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Cargo
  * Plugin URI:  https://insightx.in.th/
- * Version:     1.1.2
+ * Version:     1.1.3
  * Requires at least: 7.0
  * Requires PHP: 7.4
  * Author:      InsightX
@@ -64,7 +64,7 @@ if ( defined( 'ISXM_PLUGIN_DIR' ) || isxm_old_plugins_active() ) {
 
 define( 'ISXM_PLUGIN_DIR', trailingslashit( plugin_dir_path( __FILE__ ) ) );
 define( 'ISXM_PLUGIN_URL', trailingslashit( plugin_dir_url( __FILE__ ) ) );
-define( 'ISXM_PLUGIN_VERSION', '1.1.2' );
+define( 'ISXM_PLUGIN_VERSION', '1.1.3' );
 
 /*
  * GitHub update checker.
@@ -238,6 +238,14 @@ add_action( 'plugins_loaded', function () {
         update_option( 'isxs_bulk_progress_cleaned', '1', true );
     }
 
+    // Up to 1.1.2 every Migrate run left all of its work rows behind for
+    // good (millions on a large library). Queue one purge of whatever no
+    // live run needs; it reschedules itself until the table is clean.
+    if ( get_option( 'isxs_migration_purge_queued' ) !== '1' && class_exists( 'ISXM_Migration_Store' ) ) {
+        ISXM_Migration_Store::schedule_purge();
+        update_option( 'isxs_migration_purge_queued', '1', true );
+    }
+
     // Options read on every request were stored non-autoloaded — one
     // SELECT each per page view. Flip the rows that already exist, once.
     if ( get_option( 'isxs_autoload_fixed' ) !== '1' ) {
@@ -309,19 +317,27 @@ function isxm_plugin_uninstall() {
     delete_option( 'isxs_migration_schema' );
     delete_option( 'isxs_migration_index_ready' );
     delete_option( 'isxs_autoload_fixed' );
+    delete_option( 'isxs_migration_purge_queued' );
+    wp_clear_scheduled_hook( 'isxs_migration_purge' );
 }
 
 add_action( 'added_post_meta', [ 'ISXM_Migration_Store', 'meta_changed' ], 10, 4 );
 add_action( 'updated_post_meta', [ 'ISXM_Migration_Store', 'meta_changed' ], 10, 4 );
 add_action( 'deleted_post_meta', [ 'ISXM_Migration_Store', 'meta_changed' ], 10, 4 );
 add_action( 'delete_attachment', [ 'ISXM_Migration_Store', 'delete_attachment' ] );
+// Closure, not the method: do_action() hands an arg-less cron hook an empty
+// string, which would land in purge()'s $budget.
+add_action( ISXM_Migration_Store::PURGE_HOOK, function () { ISXM_Migration_Store::purge(); } );
 
 // Every core meta prime (WP_Query, the Media Library list and grid, product
 // loops) also loads those attachments' ledger rows in one query, instead of
-// one SELECT per image when its URL is built.
+// one SELECT per image when its URL is built. All ids go in unfiltered: the
+// ledger lookup is one indexed IN() either way and non-attachments simply
+// cache as "no row" — the old get_post_type() filter cost one SELECT per id
+// whenever the post itself was not cached yet (ids-only queries, WooCommerce).
 add_filter( 'update_post_metadata_cache', function ( $check, $ids ) {
     if ( ISXM_Items::ready() ) {
-        ISXM_Items::prime( array_filter( (array) $ids, function ( $id ) { return get_post_type( $id ) === 'attachment'; } ) );
+        ISXM_Items::prime( (array) $ids );
     }
     return $check;
 }, 10, 2 );

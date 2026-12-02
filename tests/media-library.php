@@ -139,7 +139,7 @@ if ( ! class_exists( 'WP_Post' ) ) { class WP_Post { public $post_author = 0; } 
 $isxm_users = [];
 $mk = function ( $id, $display, $login, $email ) use ( &$isxm_users ) { $u = new WP_User(); $u->ID = $id; $u->display_name = $display; $u->user_login = $login; $u->user_email = $email; $isxm_users[ $id ] = $u; return $u; };
 if ( ! function_exists( 'get_userdata' ) ) { function get_userdata( $id ) { global $isxm_users; return $isxm_users[ $id ] ?? false; } }
-if ( ! function_exists( 'get_user_by' ) ) { function get_user_by( $f, $v ) { global $isxm_users; foreach ( $isxm_users as $u ) if ( $u->user_email === $v ) return $u; return false; } }
+if ( ! function_exists( 'get_user_by' ) ) { function get_user_by( $f, $v ) { global $isxm_users; foreach ( $isxm_users as $u ) if ( strcasecmp( $u->user_email, $v ) === 0 ) return $u; /* MySQL collation: case-insensitive */ return false; } }
 $GLOBALS['isxm_users'] =& $isxm_users;
 $somchai = $mk( 7, 'somchai jaidee', 'somchai', 'Somchai@Example.com' );
 $mk( 8, '', 'กมล', 'kamol@example.com' );
@@ -151,20 +151,38 @@ isxm_test_configure( [], [ 'letter_avatars' => false ] );
 t( 'Off: avatar data untouched', $av->filter_avatar_data( [ 'url' => 'https://gravatar.example/x' ], 7 )['url'] === 'https://gravatar.example/x' );
 isxm_test_configure( [], [ 'letter_avatars' => true ] );
 $a = $av->filter_avatar_data( [ 'url' => 'https://cdn.example/stored-avatar.jpg', 'size' => 96 ], 7 );
-t( 'On: stored / Gravatar picture replaced by this site\'s letter URL', strpos( $a['url'], 'https://example.com/?isxs_avatar=S&h=' ) === 0 && $a['found_avatar'] );
+t( 'On: stored / Gravatar picture replaced by this site\'s letter URL', strpos( $a['url'], 'https://example.com/?isxs_avatar=SJ&h=' ) === 0 && $a['found_avatar'] );
 t( 'The URL survives esc_url() (the 0.2.37 data: URI did not — broken image)', $esc_url( $a['url'] ) === $a['url'] && $esc_url( 'data:image/svg+xml;base64,AAAA' ) === '' );
 parse_str( (string) parse_url( $a['url'], PHP_URL_QUERY ), $aq );
 t( 'Only the letter and colour in the URL — no email or user id', array_keys( $aq ) === [ 'isxs_avatar', 'h' ] && stripos( $a['url'], 'somchai' ) === false );
 t( 'Same person, same URL, whichever way they are passed', $av->filter_avatar_data( [], $somchai )['url'] === $a['url'] && $av->filter_avatar_data( [], 'somchai@example.com' )['url'] === $a['url'] );
-t( 'Thai name, falls back to user_login when display name is empty', $letter( $av->filter_avatar_data( [], 8 )['url'] )[0] === 'ก' );
-t( 'Thai: leading vowel skipped (เกศินี → ก), vowel marks dropped (นิดา → น)', ISXM_Letter_Avatars::initial( 'เกศินี' ) === 'ก' && ISXM_Letter_Avatars::initial( 'นิดา' ) === 'น' && ISXM_Letter_Avatars::initial( '  @john ' ) === 'J' && ISXM_Letter_Avatars::initial( '' ) === '?' );
+t( 'Thai name, falls back to user_login when display name is empty', $letter( $av->filter_avatar_data( [], 8 )['url'] )[0] === 'กม' );
+t( 'Two words: first letter of the first and last word', ISXM_Letter_Avatars::initials( 'Somchai Jaidee' ) === 'SJ' && ISXM_Letter_Avatars::initials( 'สมชาย ใจดี' ) === 'สจ' && ISXM_Letter_Avatars::initials( 'Anna Maria de la Cruz' ) === 'AC' );
+t( 'One word: its first two letters', ISXM_Letter_Avatars::initials( 'John' ) === 'JO' && ISXM_Letter_Avatars::initials( 'นิดา' ) === 'นด' && ISXM_Letter_Avatars::initials( 'X' ) === 'X' );
+t( 'Thai vowels and tone marks never count (เกศินี → กศ, ไก่ ใจ → กจ)', ISXM_Letter_Avatars::initials( 'เกศินี' ) === 'กศ' && ISXM_Letter_Avatars::initials( 'ไก่ ใจ' ) === 'กจ' );
+t( 'Punctuation splits words; nothing usable → "?"', ISXM_Letter_Avatars::initials( '  @john.doe ' ) === 'JD' && ISXM_Letter_Avatars::initials( '' ) === '?' && ISXM_Letter_Avatars::initials( '!!' ) === '?' );
 $c = new WP_Comment(); $c->comment_author = '<b>Guest</b>'; $c->comment_author_email = 'guest@example.com';
-t( 'Guest commenter: letter from the comment author', in_array( $letter( $av->filter_avatar_data( [], $c )['url'] )[0], [ 'B', 'G' ], true ) );
-t( 'Unknown email: letter from the address', $letter( $av->filter_avatar_data( [], 'zoe@example.com' )['url'] )[0] === 'Z' );
+t( 'Guest commenter: letters from the comment author', in_array( $letter( $av->filter_avatar_data( [], $c )['url'] )[0], [ 'BB', 'GU' ], true ) );
+t( 'Unknown email: letters from the address', $letter( $av->filter_avatar_data( [], 'zoe@example.com' )['url'] )[0] === 'ZO' );
+if ( ! function_exists( 'sanitize_html_class' ) ) { function sanitize_html_class( $c ) { return preg_replace( '/[^A-Za-z0-9_-]/', '', (string) $c ); } }
+update_option( 'show_avatars', '1' );
+$html = $av->filter_pre_get_avatar( null, 7, [ 'size' => 48, 'width' => 48, 'height' => 48, 'class' => 'comment-av', 'alt' => '', 'force_display' => false ] );
+t( 'get_avatar(): an inline circle with two letters — no <img>, no URL, nothing stored', strpos( $html, '<span class="avatar avatar-48 photo isxs-letter-avatar comment-av"' ) === 0 && strpos( $html, '>SJ</span>' ) !== false
+    && stripos( $html, '<img' ) === false && stripos( $html, 'http' ) === false && strpos( $html, 'width:48px;height:48px' ) !== false && strpos( $html, 'border-radius:50%' ) !== false );
+t( 'Same person, same colour as the URL form', strpos( $html, 'hsl(' . ISXM_Letter_Avatars::hue( 'somchai@example.com' ) . ',' ) !== false );
+t( 'Accessible name is the person\'s name', strpos( $html, 'role="img" aria-label="somchai jaidee"' ) !== false );
+$c2 = new WP_Comment(); $c2->comment_author = '"><script>alert(1)</script>'; $c2->comment_author_email = '';
+t( 'Hostile commenter name is escaped', stripos( $av->filter_pre_get_avatar( null, $c2, [ 'size' => 32, 'force_display' => true ] ), '<script' ) === false );
+update_option( 'show_avatars', '' );
+t( 'Settings → Discussion "Show avatars" off: nothing shown, as core would', $av->filter_pre_get_avatar( null, 7, [ 'size' => 32, 'force_display' => false ] ) === false );
+update_option( 'show_avatars', '1' );
+isxm_test_configure( [], [ 'letter_avatars' => false ] );
+t( 'Off: get_avatar() untouched', $av->filter_pre_get_avatar( null, 7, [ 'size' => 32 ] ) === null );
+isxm_test_configure( [], [ 'letter_avatars' => true ] );
 $svg = ISXM_Letter_Avatars::svg( 'ก', 120 );
 t( 'SVG: a circle with the letter, no script', strpos( $svg, '<circle' ) !== false && strpos( $svg, 'hsl(120,' ) !== false && strpos( $svg, '>ก</text>' ) !== false && stripos( $svg, '<script' ) === false );
-t( 'Endpoint input: one letter (with its marks) or "?"', ISXM_Letter_Avatars::clean_initial( 'ก' ) === 'ก' && ISXM_Letter_Avatars::clean_initial( 'S' ) === 'S'
-    && ISXM_Letter_Avatars::clean_initial( '<script>' ) === '?' && ISXM_Letter_Avatars::clean_initial( 'AB' ) === '?' && ISXM_Letter_Avatars::clean_initial( str_repeat( 'ก', 20 ) ) === '?' && ISXM_Letter_Avatars::clean_initial( '' ) === '?' );
+t( 'Endpoint input: one or two letters (with their marks) or "?"', ISXM_Letter_Avatars::clean_initial( 'ก' ) === 'ก' && ISXM_Letter_Avatars::clean_initial( 'SJ' ) === 'SJ' && ISXM_Letter_Avatars::clean_initial( 'สจ' ) === 'สจ'
+    && ISXM_Letter_Avatars::clean_initial( '<script>' ) === '?' && ISXM_Letter_Avatars::clean_initial( 'ABC' ) === '?' && ISXM_Letter_Avatars::clean_initial( str_repeat( 'ก', 20 ) ) === '?' && ISXM_Letter_Avatars::clean_initial( '' ) === '?' );
 t( 'Endpoint input: hue 0–359 only', ISXM_Letter_Avatars::clean_hue( '200' ) === 200 && ISXM_Letter_Avatars::clean_hue( '999' ) === 0 && ISXM_Letter_Avatars::clean_hue( '-5' ) === 0 && ISXM_Letter_Avatars::clean_hue( 'x' ) === 0 );
 t( 'What the endpoint draws for a hostile query is harmless', stripos( ISXM_Letter_Avatars::svg( ISXM_Letter_Avatars::clean_initial( '"/><script>alert(1)</script>' ), ISXM_Letter_Avatars::clean_hue( '1);x' ) ), 'script' ) === false );
 t( 'The Media Library filter (empty isxs_avatar, admin) is never answered with an image', ! ISXM_Letter_Avatars::is_image_request( [ 'isxs_avatar' => '', 'isxs_status' => '', 'm' => '0' ], true ) && ! ISXM_Letter_Avatars::is_image_request( [ 'isxs_avatar' => 'only' ], true ) );

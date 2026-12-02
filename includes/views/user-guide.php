@@ -161,7 +161,7 @@ $guide_figure = static function ( $file, $alt, $caption, $width, $height ) {
                 <p>เปิดแท็บ <strong>รูปภาพ/ไฟล์ (Images &amp; Files)</strong></p>
                 <ul>
                     <li><strong>ไม่สร้างรูปขนาดย่อย:</strong> มีผลกับการอัปโหลดใหม่ ไม่ลบ thumbnail เดิม แต่จะไม่มีชุดขนาดรูปสำหรับ responsive images (<code>srcset</code>)</li>
-                    <li><strong>รูปโปรไฟล์แบบตัวอักษร:</strong> แสดงตัวอักษรแรกของชื่อแทนรูป โดยไม่โหลด Gravatar รูปเดิมยังอยู่และกลับมาเมื่อปิดตัวเลือก</li>
+                    <li><strong>รูปโปรไฟล์แบบตัวอักษร:</strong> แสดงวงกลมสีพร้อมอักษรย่อ 2 ตัวของชื่อแทนรูป วาดเป็น HTML ในหน้าเว็บ ไม่เก็บไฟล์ ไม่โหลด Gravatar และไม่มี request เพิ่ม รูปเดิมยังอยู่และกลับมาเมื่อปิดตัวเลือก</li>
                 </ul>
                 <h3>ย่อไฟล์ PDF</h3>
                 <ol>

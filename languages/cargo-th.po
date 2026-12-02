@@ -1541,8 +1541,8 @@ msgid "Letter avatars"
 msgstr "รูปโปรไฟล์แบบตัวอักษร"
 
 #: includes/class-isxm-admin.php
-msgid "Show every profile picture as a coloured circle with the person's first letter. Nothing is stored or loaded from Gravatar; stored profile pictures are kept and return if this is turned off"
-msgstr "ใช้ตัวอักษรแรกของชื่อในวงกลมสีแทนรูปโปรไฟล์ ไม่โหลดรูปจาก Gravatar รูปเดิมยังถูกเก็บไว้และจะกลับมาแสดงเมื่อปิดตัวเลือกนี้"
+msgid "Show every profile picture as a coloured circle with the person's initials (two letters), drawn in the page itself. Nothing is stored or loaded from Gravatar; stored profile pictures are kept and return if this is turned off"
+msgstr "แสดงรูปโปรไฟล์เป็นวงกลมสีพร้อมอักษรย่อ 2 ตัวของชื่อ วาดในหน้าเว็บเลย ไม่เก็บไฟล์และไม่โหลดรูปจาก Gravatar รูปเดิมยังอยู่และจะกลับมาแสดงเมื่อปิดตัวเลือกนี้"
 
 #: includes/class-isxm-admin.php
 msgid "Images"

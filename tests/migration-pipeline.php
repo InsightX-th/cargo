@@ -964,5 +964,44 @@ $first  = $count->invoke( new ISXM_Tools(), 'count|' );
 $second = $count->invoke( new ISXM_Tools(), $first['cursor'] );
 t( 'Several folders: counted one after the other, complete only after the last', $first['cursor'] === 'count|1:' && ! $first['total_complete'] && $first['phase'] === 'counting' && $second['cursor'] === 'run|' && $second['total_complete'] && $first['total_delta'] + $second['total_delta'] === 4 && $listed === [ 'download/Specification/', 'download/Manual/' ], json_encode( [ $first, $second, $listed ] ) );
 
+group( 'Work rows of finished or abandoned runs are purged' );
+$job = migration_fixture( 0 ); $db = $GLOBALS['wpdb'];
+t( 'Starting a migrate run queues a purge', isset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] ) );
+$fill = function ( $run, $n ) {
+    $db = $GLOBALS['wpdb'];
+    for ( $i = 0; $i < $n; $i++ ) $db->db->exec( 'INSERT INTO wp_isxs_migration_work(run_id,kind,item_hash,payload) VALUES (' . $db->db->quote( $run ) . ",'url'," . $db->db->quote( hash( 'sha256', $run . $i ) ) . ",'{}')" );
+};
+$rows = function ( $run = null ) {
+    $db = $GLOBALS['wpdb'];
+    return (int) $db->get_var( 'SELECT COUNT(*) FROM wp_isxs_migration_work' . ( $run === null ? '' : ' WHERE run_id=' . $db->db->quote( $run ) ) );
+};
+$fill( 'rOLD1', 7 ); $fill( 'rOLD2', 5 ); $fill( $job->run_id, 4 );
+unset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] );
+t( 'Purge drops every old run and keeps the live one', ISXM_Migration_Store::purge() === true && $rows() === 4 && $rows( $job->run_id ) === 4 );
+t( 'Nothing left: no follow-up purge scheduled', ! isset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] ) );
+$job->finish( ISXM_Job::STATE_PAUSED );
+ISXM_Migration_Store::purge();
+t( 'A paused run keeps its rows (Resume still needs them)', $rows( $job->run_id ) === 4 );
+$job = ISXM_Job::get( 'migrate' ); $job->state = ISXM_Job::STATE_RUNNING; $job->save();
+$job->finish( ISXM_Job::STATE_DONE );
+t( 'Finishing a run queues a purge', isset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] ) );
+ISXM_Migration_Store::purge();
+t( 'A finished run leaves no rows behind', $rows() === 0 );
+$job = migration_fixture( 0 ); $db = $GLOBALS['wpdb']; $fill( $job->run_id, 3 );
+$job->finish( ISXM_Job::STATE_PAUSED ); // nothing driving it: cancel settles it on the spot
+unset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] );
+ISXM_Background::cancel_job( 'migrate' );
+t( 'Cancel queues a purge', isset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] ) );
+ISXM_Migration_Store::purge();
+t( 'A cancelled run leaves no rows behind', $rows() === 0 );
+$fill( 'rBIG', ISXM_Migration_Store::PURGE_CHUNK + 10 );
+unset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] );
+t( 'Out of time: stops after one chunk and reschedules itself', ISXM_Migration_Store::purge( 0 ) === false && $rows() === 10 && isset( $GLOBALS['isxm_t']['cron'][ ISXM_Migration_Store::PURGE_HOOK ] ) );
+t( 'The next cron finishes the job', ISXM_Migration_Store::purge() === true && $rows() === 0 );
+$fill( 'rOLD3', 3 );
+$live = ISXM_Job::start( 'migrate', 0, 'run|' ); $fill( $live->run_id, 2 );
+ISXM_Migration_Store::purge();
+t( 'A run started before the purge runs keeps its rows', $rows( $live->run_id ) === 2 && $rows() === 2 );
+
 echo "\n{$GLOBALS['isxm_pass']} passed; {$GLOBALS['isxm_fail']} failed\n";
 exit( $GLOBALS['isxm_fail'] ? 1 : 0 );

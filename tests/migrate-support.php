@@ -94,10 +94,7 @@ function clean_post_cache( $id ) {
 }
 function wp_remote_post( $url, $args ) { return wp_remote_request( $url, $args ); }
 function admin_url( $path ) { return 'https://example.com/wp-admin/' . $path; }
-// Recording cron stubs: tests can assert what got (un)scheduled.
-function wp_next_scheduled( $hook ) { return $GLOBALS['isxm_t']['cron'][ $hook ] ?? false; }
-function wp_schedule_event( $ts = 0, $recurrence = '', $hook = '' ) { if ( $hook !== '' ) $GLOBALS['isxm_t']['cron'][ $hook ] = $ts; return true; }
-function wp_clear_scheduled_hook( $hook = '' ) { unset( $GLOBALS['isxm_t']['cron'][ $hook ] ); }
+// Recording cron stubs live in bootstrap.php.
 
 function migration_fixture( $count = 3, $persist = true ) {
     isxm_test_reset();

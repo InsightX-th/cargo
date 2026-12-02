@@ -41,7 +41,22 @@ ISXM_Items::flush_cache();
 $q0 = $db->queries;
 ISXM_Items::prime( range( 1, 20 ) );
 for ( $id = 1; $id <= 20; $id++ ) ISXM_Offload::get_record( $id );
-t( 'Primed ledger: 20 records in 1 query', $db->queries - $q0 === 1, (string) ( $db->queries - $q0 ) );
+t( 'Ledger rows come from the persistent object cache: 0 queries', $db->queries - $q0 === 0, (string) ( $db->queries - $q0 ) );
+ISXM_Items::flush_cache(); unset( $GLOBALS['isxm_t']['cache'][ ISXM_Items::CACHE_GROUP ] );
+$q0 = $db->queries;
+ISXM_Items::prime( range( 1, 20 ) );
+for ( $id = 1; $id <= 20; $id++ ) ISXM_Offload::get_record( $id );
+t( 'Primed ledger without object cache: 20 records in 1 query', $db->queries - $q0 === 1, (string) ( $db->queries - $q0 ) );
+ISXM_Items::flush_cache(); unset( $GLOBALS['isxm_t']['cache'][ ISXM_Items::CACHE_GROUP ] );
+$q0 = $db->queries;
+ISXM_Items::prime( array_merge( range( 1, 20 ), range( 500, 540 ) ) ); // posts and products mixed in, as the meta-prime hook passes them
+for ( $id = 500; $id <= 540; $id++ ) ISXM_Items::get( $id );
+t( 'Mixed post/attachment ids: still 1 query, non-attachments cached as "no row"', $db->queries - $q0 === 1 && ISXM_Items::get( 500 ) === null, (string) ( $db->queries - $q0 ) );
+ISXM_Offload::set_record( 3, [ 'bucket' => 'media', 'endpoint' => 'https://s3.example.test', 'base_key' => 'moved/', 'files' => [ 'p3.jpg' ] ] );
+ISXM_Items::flush_cache();
+t( 'A write drops the cached row: the next read sees the new record', ( ISXM_Offload::get_record( 3 )['base_key'] ?? '' ) === 'moved/' );
+ISXM_Items::delete( 3 ); ISXM_Items::flush_cache();
+t( 'A delete drops the cached row too', ISXM_Items::get( 3 ) === null );
 
 group( 'F1 a new upload does not scan the whole database' );
 $GLOBALS['wpdb'] = new ISXM_Test_WPDB(); // records every SELECT in isxm_t['sql']

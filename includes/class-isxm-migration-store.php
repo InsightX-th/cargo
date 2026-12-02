@@ -44,6 +44,66 @@ class ISXM_Migration_Store {
         update_option( self::VERSION_OPTION, 1, false );
     }
 
+    /** Cron hook that drops work rows no live migration run needs. */
+    const PURGE_HOOK = 'isxs_migration_purge';
+
+    /** Rows deleted per statement: small enough to keep row locks short. */
+    const PURGE_CHUNK = 5000;
+
+    /**
+     * Queue a purge. Off the request that triggered it: a run leaves
+     * hundreds of thousands of rows, far too many for a UI click to wait on.
+     */
+    public static function schedule_purge() {
+        if ( ! wp_next_scheduled( self::PURGE_HOOK ) ) {
+            wp_schedule_single_event( time() + 60, self::PURGE_HOOK );
+        }
+    }
+
+    /**
+     * Delete every work row except those of the migrate run that may still
+     * resume (running, paused or errored). Every Migrate start used to leave
+     * its whole run behind for good — millions of rows that every later
+     * run's lookups had to wade through.
+     *
+     * The run to keep is re-read right before each DELETE, so a run started
+     * while this purge is going never loses its rows: those rows can only be
+     * written after its job record exists, and the ids being deleted were
+     * selected before that re-read.
+     *
+     * @param int $budget Seconds to spend before handing over to the next cron.
+     * @return bool True when nothing is left to purge.
+     */
+    public static function purge( $budget = 20 ) {
+        global $wpdb;
+        if ( (int) get_option( self::VERSION_OPTION ) !== 1 ) return true;
+        $table    = self::table( 'work' );
+        $deadline = microtime( true ) + (int) $budget;
+        $after    = 0;
+        do {
+            $ids = $wpdb->get_col( $wpdb->prepare(
+                "SELECT id FROM {$table} WHERE run_id <> %s AND id > %d ORDER BY id LIMIT %d",
+                self::live_run(), $after, self::PURGE_CHUNK
+            ) );
+            if ( $wpdb->last_error ) break;
+            if ( ! $ids ) return true;
+            $after = (int) end( $ids );
+            $wpdb->query( $wpdb->prepare(
+                "DELETE FROM {$table} WHERE run_id <> %s AND id IN (" . implode( ',', array_map( 'intval', $ids ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQL -- ids cast to int
+                self::live_run()
+            ) );
+            if ( $wpdb->last_error ) break;
+        } while ( microtime( true ) < $deadline );
+        self::schedule_purge();
+        return false;
+    }
+
+    /** run_id of the migrate run that may still resume, '' when none. */
+    private static function live_run() {
+        $job = ISXM_Job::get( 'migrate' );
+        return ( $job && $job->state !== ISXM_Job::STATE_DONE && $job->state !== ISXM_Job::STATE_CANCELLED ) ? (string) $job->run_id : '';
+    }
+
     private static function check( $result ) {
         global $wpdb;
         if ( $result === false || $wpdb->last_error ) throw new RuntimeException( 'Migration ledger database operation failed; checkpoint retained.' );

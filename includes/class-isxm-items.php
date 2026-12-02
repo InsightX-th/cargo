@@ -44,6 +44,9 @@ class ISXM_Items {
     /** Set once the backfill has copied every legacy postmeta record. */
     const BACKFILLED_OPTION = 'isxs_items_backfilled';
 
+    /** Object-cache group for rows (0 caches "no row"). Persistent only with a drop-in. */
+    const CACHE_GROUP = 'isxs_items';
+
     /** @var array<int,array|null> Per-request cache, keyed by attachment ID. */
     private static $cache = [];
 
@@ -172,6 +175,12 @@ class ISXM_Items {
         if ( array_key_exists( $attachment_id, self::$cache ) ) {
             return self::$cache[ $attachment_id ];
         }
+        // Persistent object cache (Redis/Memcached) when there is one: a
+        // page full of images then costs no ledger query at all. 0 = "no row".
+        $cached = wp_cache_get( $attachment_id, self::CACHE_GROUP );
+        if ( $cached !== false ) {
+            return self::$cache[ $attachment_id ] = is_array( $cached ) ? $cached : null;
+        }
 
         global $wpdb;
         $table = self::table();
@@ -182,6 +191,7 @@ class ISXM_Items {
         ), ARRAY_A );
 
         self::$cache[ $attachment_id ] = $row ? self::row_to_record( $row ) : null;
+        wp_cache_set( $attachment_id, self::$cache[ $attachment_id ] ?? 0, self::CACHE_GROUP, DAY_IN_SECONDS );
         return self::$cache[ $attachment_id ];
     }
 
@@ -195,6 +205,15 @@ class ISXM_Items {
     public static function prime( array $ids ) {
         $ids = array_values( array_filter( array_map( 'intval', $ids ) ) );
         $ids = array_diff( $ids, array_keys( self::$cache ) );
+        if ( empty( $ids ) ) {
+            return;
+        }
+        foreach ( wp_cache_get_multiple( $ids, self::CACHE_GROUP ) as $id => $cached ) {
+            if ( $cached !== false ) {
+                self::$cache[ (int) $id ] = is_array( $cached ) ? $cached : null;
+            }
+        }
+        $ids = array_values( array_diff( $ids, array_keys( self::$cache ) ) );
         if ( empty( $ids ) ) {
             return;
         }
@@ -215,6 +234,11 @@ class ISXM_Items {
         foreach ( $rows as $row ) {
             self::$cache[ (int) $row['source_id'] ] = self::row_to_record( $row );
         }
+        $store = [];
+        foreach ( $ids as $id ) {
+            $store[ $id ] = self::$cache[ $id ] ?? 0;
+        }
+        wp_cache_set_multiple( $store, self::CACHE_GROUP, DAY_IN_SECONDS );
     }
 
     /**
@@ -266,6 +290,8 @@ class ISXM_Items {
         $columns = implode( ',', array_keys( $data ) );
         $marks   = implode( ',', array_map( function ( $v ) { return is_int( $v ) ? '%d' : '%s'; }, $data ) );
         $sql     = $wpdb->prepare( "REPLACE INTO {$table} ({$columns}) VALUES ({$marks})", array_values( $data ) ); // phpcs:ignore WordPress.DB.PreparedSQL -- table/columns are internal constants
+        // Before the write, not after: a failed write must not leave a stale copy either.
+        wp_cache_delete( $attachment_id, self::CACHE_GROUP );
         if ( false === $wpdb->query( $sql ) || $wpdb->last_error ) {
             // A stale row would keep winning over the fresh postmeta in
             // get_record(); drop it so reads fall back to postmeta.
@@ -275,6 +301,7 @@ class ISXM_Items {
             return false;
         }
 
+        wp_cache_delete( $attachment_id, self::CACHE_GROUP ); // a read that raced the write may have cached the old row
         self::$cache[ $attachment_id ] = self::normalize_record( $record );
         return true;
     }
@@ -288,12 +315,15 @@ class ISXM_Items {
 
         $attachment_id = (int) $attachment_id;
         self::$cache[ $attachment_id ] = null;
+        wp_cache_delete( $attachment_id, self::CACHE_GROUP );
 
-        return false !== $wpdb->delete(
+        $deleted = false !== $wpdb->delete(
             self::table(),
             [ 'source_type' => 'media-library', 'source_id' => $attachment_id ],
             [ '%s', '%d' ]
         );
+        wp_cache_delete( $attachment_id, self::CACHE_GROUP );
+        return $deleted;
     }
 
     /**
