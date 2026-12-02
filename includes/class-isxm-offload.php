@@ -56,6 +56,18 @@ class ISXM_Offload {
      *  on the Media Library screen. */
     const ERROR_MESSAGE_MAX = 500;
 
+    /**
+     * Auto-optimize (`optimize_images` setting): the stored original is
+     * capped and recompressed on upload.
+     */
+    const OPTIMIZE_MAX_DIMENSION = 1600;
+    const OPTIMIZE_QUALITY       = 80;
+    const OPTIMIZE_MIME_TYPES    = [ 'image/jpeg', 'image/png', 'image/webp' ];
+    /** WooCommerce product images (featured + gallery) are capped smaller. */
+    const OPTIMIZE_PRODUCT_MAX   = 800;
+    /** Attachment meta: the max dimension already applied, so a file is never recompressed twice at the same cap. */
+    const OPTIMIZED_META_KEY     = '_isxs_optimized_max';
+
     /* ---------------------------------------------------------------------
      * Tracking record access
      *
@@ -198,6 +210,9 @@ class ISXM_Offload {
         // uploads and the files WordPress actually made disagree.
         add_filter( 'intermediate_image_sizes_advanced', [ $this, 'maybe_drop_image_sizes' ], 99, 1 );
         add_filter( 'big_image_size_threshold', [ $this, 'maybe_keep_original_size' ], 99, 1 );
+        add_filter( 'wp_handle_upload', [ $this, 'maybe_optimize_upload' ], 10, 1 );
+        add_action( 'added_post_meta', [ $this, 'maybe_optimize_product_images' ], 10, 4 );
+        add_action( 'updated_post_meta', [ $this, 'maybe_optimize_product_images' ], 10, 4 );
 
         add_filter( 'wp_generate_attachment_metadata', [ $this, 'offload_on_generate' ], 110, 3 );
         add_action( 'delete_attachment', [ $this, 'delete_remote_on_delete' ], 10, 1 );
@@ -254,6 +269,111 @@ class ISXM_Offload {
             return $threshold;
         }
         return false;
+    }
+
+    /**
+     * Filter: wp_handle_upload.
+     *
+     * Runs before the attachment metadata is generated (and so before the
+     * offload reads the file), so width/height/filesize describe the
+     * optimized file. Only with the `optimize_images` setting on.
+     *
+     * @param array $upload { file, url, type } from wp_handle_upload().
+     * @return array Unchanged.
+     */
+    public function maybe_optimize_upload( $upload ) {
+        if ( empty( $upload['error'] ) && ! empty( $upload['file'] ) && ISXM_Settings::get( 'optimize_images' ) ) {
+            self::optimize_image_file( (string) $upload['file'] );
+        }
+        return $upload;
+    }
+
+    /**
+     * Actions: added_post_meta / updated_post_meta.
+     *
+     * An image becomes a product image when it is set as a product's
+     * featured image or added to its gallery, whether it was uploaded from
+     * the product screen or picked from the library, so that is where the
+     * smaller product cap is applied.
+     */
+    public function maybe_optimize_product_images( $meta_id, $post_id, $meta_key, $meta_value ) {
+        if ( ! in_array( $meta_key, [ '_thumbnail_id', '_product_image_gallery' ], true )
+            || ! in_array( get_post_type( $post_id ), [ 'product', 'product_variation' ], true )
+            || ! ISXM_Settings::get( 'optimize_images' ) ) {
+            return;
+        }
+        foreach ( wp_parse_id_list( $meta_value ) as $attachment_id ) {
+            self::optimize_attachment( $attachment_id, self::OPTIMIZE_PRODUCT_MAX );
+        }
+    }
+
+    /**
+     * Optimize an existing attachment's file to $max and refresh its
+     * metadata (width/height/filesize; re-runs the offload when enabled).
+     *
+     * @return bool True when the file was replaced.
+     */
+    public static function optimize_attachment( $attachment_id, $max = self::OPTIMIZE_MAX_DIMENSION ) {
+        $done = (int) get_post_meta( $attachment_id, self::OPTIMIZED_META_KEY, true );
+        if ( $done && $done <= $max ) {
+            return false;
+        }
+        $path = get_attached_file( $attachment_id );
+        if ( ! $path || ! wp_attachment_is_image( $attachment_id ) ) {
+            return false;
+        }
+        $replaced = self::optimize_image_file( $path, $max );
+        update_post_meta( $attachment_id, self::OPTIMIZED_META_KEY, $max );
+        if ( $replaced ) {
+            require_once ABSPATH . 'wp-admin/includes/image.php';
+            wp_update_attachment_metadata( $attachment_id, wp_generate_attachment_metadata( $attachment_id, $path ) );
+        }
+        return $replaced;
+    }
+
+    /**
+     * Downscale to OPTIMIZE_MAX_DIMENSION and recompress at OPTIMIZE_QUALITY,
+     * in place, same format. The original is kept unless the result is
+     * actually smaller.
+     *
+     * @param string $path Absolute file path.
+     * @param int    $max  Longest side in pixels.
+     * @return bool True when the file was replaced.
+     */
+    public static function optimize_image_file( $path, $max = self::OPTIMIZE_MAX_DIMENSION ) {
+        $type = wp_check_filetype( $path );
+        if ( ! is_file( $path ) || ! in_array( $type['type'], self::OPTIMIZE_MIME_TYPES, true ) ) {
+            return false;
+        }
+
+        $editor = wp_get_image_editor( $path );
+        if ( is_wp_error( $editor ) ) {
+            return false;
+        }
+
+        $size = $editor->get_size();
+        $resize = max( (int) $size['width'], (int) $size['height'] ) > $max;
+        if ( $resize ) {
+            $resized = $editor->resize( $max, $max, false );
+            if ( is_wp_error( $resized ) ) {
+                return false;
+            }
+        }
+        $editor->set_quality( self::OPTIMIZE_QUALITY );
+
+        $tmp   = $path . '.cargo-tmp.' . $type['ext'];
+        $saved = $editor->save( $tmp, $type['type'] );
+        if ( is_wp_error( $saved ) || empty( $saved['path'] ) || ! is_file( $saved['path'] ) ) {
+            return false;
+        }
+
+        clearstatcache();
+        // A downscale always wins (correct dimensions matter more than bytes).
+        if ( ! $resize && filesize( $saved['path'] ) >= filesize( $path ) ) {
+            wp_delete_file( $saved['path'] );
+            return false;
+        }
+        return rename( $saved['path'], $path );
     }
 
     /* ---------------------------------------------------------------------

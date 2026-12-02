@@ -39,6 +39,10 @@ class ISXM_Settings {
             // WordPress would still replace a wide original with a -scaled
             // copy and defeat the point. Applies to new uploads only.
             'disable_thumbnails' => false,
+            // Downscale (1600px; product images 800px) and recompress the
+            // stored original on upload / when it becomes a product image.
+            // Overwrites the uploaded file, so off by default.
+            'optimize_images'    => false,
             'letter_avatars'     => false, // every avatar is a letter circle (no Gravatar, stored pictures ignored)
             // Write the new remote URLs straight into post_content /
             // postmeta / options / guid after every offload (permanent

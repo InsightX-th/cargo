@@ -79,6 +79,9 @@ jobs:
       - name: Bulk tools (offload / download / remove)
         run: php tests/bulk-tools.php
 
+      - name: Optimize images on upload
+        run: php tests/optimize-images.php
+
       - name: Migration pipeline
         run: php tests/migration-pipeline.php
 
