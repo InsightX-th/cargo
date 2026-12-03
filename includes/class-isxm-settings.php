@@ -43,6 +43,9 @@ class ISXM_Settings {
             // stored original on upload / when it becomes a product image.
             // Overwrites the uploaded file, so off by default.
             'optimize_images'    => false,
+            'optimize_max_dimension' => 1600, // 1000|1200|1600|2048 (ISXM_Offload::OPTIMIZE_MAX_CHOICES)
+            'optimize_product_max'   => 800,  // 400|600|800|1000 (ISXM_Offload::OPTIMIZE_PRODUCT_CHOICES)
+            'optimize_target_kb'     => 0,    // target file size per image, 0 = none
             'letter_avatars'     => false, // every avatar is a letter circle (no Gravatar, stored pictures ignored)
             // Write the new remote URLs straight into post_content /
             // postmeta / options / guid after every offload (permanent

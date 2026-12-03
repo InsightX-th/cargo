@@ -58,15 +58,21 @@ class ISXM_Offload {
 
     /**
      * Auto-optimize (`optimize_images` setting): the stored original is
-     * capped and recompressed on upload.
+     * capped and recompressed on upload. The caps are picked from these
+     * choices in Images & Files (anything else falls back to the default).
      */
-    const OPTIMIZE_MAX_DIMENSION = 1600;
-    const OPTIMIZE_QUALITY       = 80;
-    const OPTIMIZE_MIME_TYPES    = [ 'image/jpeg', 'image/png', 'image/webp' ];
+    const OPTIMIZE_MAX_CHOICES     = [ 1000, 1200, 1600, 2048 ];
+    const OPTIMIZE_MAX_DIMENSION   = 1600;
     /** WooCommerce product images (featured + gallery) are capped smaller. */
-    const OPTIMIZE_PRODUCT_MAX   = 800;
-    /** Attachment meta: the max dimension already applied, so a file is never recompressed twice at the same cap. */
-    const OPTIMIZED_META_KEY     = '_isxs_optimized_max';
+    const OPTIMIZE_PRODUCT_CHOICES = [ 400, 600, 800, 1000 ];
+    const OPTIMIZE_PRODUCT_MAX     = 800;
+    /** Start quality; with a target file size it steps down by 10 to the floor. */
+    const OPTIMIZE_QUALITY         = 80;
+    const OPTIMIZE_QUALITY_FLOOR   = 50;
+    const OPTIMIZE_TARGET_KB_MAX   = 5000;
+    const OPTIMIZE_MIME_TYPES      = [ 'image/jpeg', 'image/png', 'image/webp' ];
+    /** Attachment meta: "max:target_kb" already applied, so a file is never recompressed twice for the same settings. */
+    const OPTIMIZED_META_KEY       = '_isxs_optimized_max';
 
     /* ---------------------------------------------------------------------
      * Tracking record access
@@ -283,9 +289,34 @@ class ISXM_Offload {
      */
     public function maybe_optimize_upload( $upload ) {
         if ( empty( $upload['error'] ) && ! empty( $upload['file'] ) && ISXM_Settings::get( 'optimize_images' ) ) {
-            self::optimize_image_file( (string) $upload['file'] );
+            self::optimize_image_file( (string) $upload['file'], self::optimize_max(), self::optimize_target_kb() );
         }
         return $upload;
+    }
+
+    /** Longest side for ordinary uploads, from the settings (validated against the choices). */
+    public static function optimize_max() {
+        return self::pick( (int) ISXM_Settings::get( 'optimize_max_dimension' ), self::OPTIMIZE_MAX_CHOICES, self::OPTIMIZE_MAX_DIMENSION );
+    }
+
+    /** Longest side for product images, from the settings. */
+    public static function optimize_product_max() {
+        return self::pick( (int) ISXM_Settings::get( 'optimize_product_max' ), self::OPTIMIZE_PRODUCT_CHOICES, self::OPTIMIZE_PRODUCT_MAX );
+    }
+
+    /** Target file size in KB, 0 = none. */
+    public static function optimize_target_kb() {
+        return self::clamp_target_kb( ISXM_Settings::get( 'optimize_target_kb' ) );
+    }
+
+    /** $value when it is one of $choices, else $default. */
+    public static function pick( $value, array $choices, $default ) {
+        return in_array( (int) $value, $choices, true ) ? (int) $value : $default;
+    }
+
+    /** Target KB from user input: 0 (none) up to OPTIMIZE_TARGET_KB_MAX. */
+    public static function clamp_target_kb( $value ) {
+        return max( 0, min( self::OPTIMIZE_TARGET_KB_MAX, (int) $value ) );
     }
 
     /**
@@ -303,27 +334,33 @@ class ISXM_Offload {
             return;
         }
         foreach ( wp_parse_id_list( $meta_value ) as $attachment_id ) {
-            self::optimize_attachment( $attachment_id, self::OPTIMIZE_PRODUCT_MAX );
+            self::optimize_attachment( $attachment_id, self::optimize_product_max(), self::optimize_target_kb() );
         }
     }
 
     /**
-     * Optimize an existing attachment's file to $max and refresh its
-     * metadata (width/height/filesize; re-runs the offload when enabled).
+     * Optimize an existing attachment's file to $max (and $target_kb) and
+     * refresh its metadata (width/height/filesize; re-runs the offload when
+     * enabled). Skipped when settings at least as strict were already
+     * applied, so changing a setting re-optimizes but the same settings
+     * never recompress a file twice.
      *
      * @return bool True when the file was replaced.
      */
-    public static function optimize_attachment( $attachment_id, $max = self::OPTIMIZE_MAX_DIMENSION ) {
-        $done = (int) get_post_meta( $attachment_id, self::OPTIMIZED_META_KEY, true );
-        if ( $done && $done <= $max ) {
+    public static function optimize_attachment( $attachment_id, $max = self::OPTIMIZE_MAX_DIMENSION, $target_kb = 0 ) {
+        // Marker "max:kb"; a bare number is the v1.1.7 format (no target).
+        $done    = explode( ':', (string) get_post_meta( $attachment_id, self::OPTIMIZED_META_KEY, true ) );
+        $done_max = (int) $done[0];
+        $done_kb  = isset( $done[1] ) ? (int) $done[1] : 0;
+        if ( $done_max && $done_max <= $max && ( ! $target_kb || ( $done_kb && $done_kb <= $target_kb ) ) ) {
             return false;
         }
         $path = get_attached_file( $attachment_id );
         if ( ! $path || ! wp_attachment_is_image( $attachment_id ) ) {
             return false;
         }
-        $replaced = self::optimize_image_file( $path, $max );
-        update_post_meta( $attachment_id, self::OPTIMIZED_META_KEY, $max );
+        $replaced = self::optimize_image_file( $path, $max, $target_kb );
+        update_post_meta( $attachment_id, self::OPTIMIZED_META_KEY, $max . ':' . (int) $target_kb );
         if ( $replaced ) {
             require_once ABSPATH . 'wp-admin/includes/image.php';
             wp_update_attachment_metadata( $attachment_id, wp_generate_attachment_metadata( $attachment_id, $path ) );
@@ -332,21 +369,43 @@ class ISXM_Offload {
     }
 
     /**
-     * Downscale to OPTIMIZE_MAX_DIMENSION and recompress at OPTIMIZE_QUALITY,
-     * in place, same format. The original is kept unless the result is
-     * actually smaller.
+     * Downscale to $max and recompress at OPTIMIZE_QUALITY, in place, same
+     * format. With $target_kb the quality steps down by 10 (not below
+     * OPTIMIZE_QUALITY_FLOOR) until the file fits; if it never does, the
+     * floor-quality file is used. The original is kept unless the result is
+     * downscaled or actually smaller.
      *
-     * @param string $path Absolute file path.
-     * @param int    $max  Longest side in pixels.
+     * @param string $path      Absolute file path.
+     * @param int    $max       Longest side in pixels.
+     * @param int    $target_kb Target file size in KB, 0 = none.
      * @return bool True when the file was replaced.
      */
-    public static function optimize_image_file( $path, $max = self::OPTIMIZE_MAX_DIMENSION ) {
+    public static function optimize_image_file( $path, $max = self::OPTIMIZE_MAX_DIMENSION, $target_kb = 0 ) {
         $type = wp_check_filetype( $path );
         if ( ! is_file( $path ) || ! in_array( $type['type'], self::OPTIMIZE_MIME_TYPES, true ) ) {
             return false;
         }
 
-        $editor = wp_get_image_editor( $path );
+        // WordPress keeps a lossless WebP lossless whatever quality is asked
+        // for (WP_Image_Editor_GD::set_quality forces IMG_WEBP_LOSSLESS from
+        // the source file), so it would never shrink: work from a lossy
+        // quality-100 copy instead.
+        $source = self::lossy_source( $path, $type['type'] );
+        if ( $source === '' ) {
+            return false;
+        }
+        try {
+            return self::optimize_from( $source, $path, $type, $max, $target_kb );
+        } finally {
+            if ( $source !== $path ) {
+                wp_delete_file( $source );
+            }
+        }
+    }
+
+    /** optimize_image_file() body: encode $source into $path's place. */
+    private static function optimize_from( $source, $path, array $type, $max, $target_kb ) {
+        $editor = wp_get_image_editor( $source );
         if ( is_wp_error( $editor ) ) {
             return false;
         }
@@ -359,21 +418,51 @@ class ISXM_Offload {
                 return false;
             }
         }
-        $editor->set_quality( self::OPTIMIZE_QUALITY );
-
-        $tmp   = $path . '.cargo-tmp.' . $type['ext'];
-        $saved = $editor->save( $tmp, $type['type'] );
-        if ( is_wp_error( $saved ) || empty( $saved['path'] ) || ! is_file( $saved['path'] ) ) {
-            return false;
+        $tmp    = $path . '.cargo-tmp.' . $type['ext'];
+        $target = (int) $target_kb * 1024;
+        for ( $quality = self::OPTIMIZE_QUALITY; ; $quality -= 10 ) {
+            $editor->set_quality( $quality );
+            $saved = $editor->save( $tmp, $type['type'] );
+            if ( is_wp_error( $saved ) || empty( $saved['path'] ) || ! is_file( $saved['path'] ) ) {
+                return false;
+            }
+            clearstatcache();
+            if ( ! $target || filesize( $saved['path'] ) <= $target || $quality - 10 < self::OPTIMIZE_QUALITY_FLOOR ) {
+                break;
+            }
         }
 
-        clearstatcache();
         // A downscale always wins (correct dimensions matter more than bytes).
         if ( ! $resize && filesize( $saved['path'] ) >= filesize( $path ) ) {
             wp_delete_file( $saved['path'] );
             return false;
         }
         return rename( $saved['path'], $path );
+    }
+
+    /**
+     * $path itself, or for a lossless WebP a lossy quality-100 copy next to
+     * it ('' when that copy cannot be made, e.g. no GD WebP support).
+     */
+    private static function lossy_source( $path, $mime ) {
+        if ( $mime !== 'image/webp' || ! function_exists( 'wp_get_webp_info' ) ) {
+            return $path;
+        }
+        $info = wp_get_webp_info( $path );
+        if ( empty( $info['type'] ) || $info['type'] !== 'lossless' ) {
+            return $path;
+        }
+        $img = function_exists( 'imagecreatefromwebp' ) ? @imagecreatefromwebp( $path ) : false;
+        if ( ! $img ) {
+            return '';
+        }
+        imagepalettetotruecolor( $img );
+        imagealphablending( $img, false );
+        imagesavealpha( $img, true );
+        $copy = $path . '.cargo-lossy.webp';
+        $ok   = imagewebp( $img, $copy, 100 );
+        imagedestroy( $img );
+        return $ok && is_file( $copy ) ? $copy : '';
     }
 
     /* ---------------------------------------------------------------------

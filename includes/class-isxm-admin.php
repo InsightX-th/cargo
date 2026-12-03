@@ -476,7 +476,29 @@ class ISXM_Admin {
                             </div>
                             <div class="isxs-card-body">
                                     <?php $this->toggle( 'disable_thumbnails', $s['disable_thumbnails'], __( 'Disable intermediate image sizes', 'cargo' ), __( 'Stop WordPress from generating resized copies, so each upload is a single file in the bucket. Responsive images (srcset) are no longer available. Suitable for headless sites that resize images themselves. Applies to new uploads only', 'cargo' ), 'warn' ); ?>
-                                    <?php $this->toggle( 'optimize_images', $s['optimize_images'], __( 'Optimize images on upload', 'cargo' ), __( 'Shrink each uploaded image to at most 1600px (product images: 800px) and recompress it at quality 80, replacing the uploaded file. Works with or without intermediate image sizes. Applies to new uploads and newly assigned product images only', 'cargo' ) ); ?>
+                                    <?php $this->toggle( 'optimize_images', $s['optimize_images'], __( 'Optimize images on upload', 'cargo' ), __( 'Shrink each uploaded image to the size below and recompress it (quality 80, lower if needed to reach the target file size), replacing the uploaded file. Works with or without intermediate image sizes. Applies to new uploads and newly assigned product images only', 'cargo' ) ); ?>
+                                    <div class="isxs-indent" id="isxs-optimize-fields">
+                                        <div class="isxs-field">
+                                            <label for="isxs-optimize-max"><?php esc_html_e( 'Longest side', 'cargo' ); ?></label>
+                                            <select id="isxs-optimize-max" class="isxs-select">
+                                                <?php foreach ( ISXM_Offload::OPTIMIZE_MAX_CHOICES as $px ) : ?>
+                                                    <option value="<?php echo esc_attr( $px ); ?>" <?php selected( ISXM_Offload::optimize_max(), $px ); ?>><?php echo esc_html( $px . ' px' ); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="isxs-field">
+                                            <label for="isxs-optimize-product-max"><?php esc_html_e( 'Product images (WooCommerce)', 'cargo' ); ?></label>
+                                            <select id="isxs-optimize-product-max" class="isxs-select">
+                                                <?php foreach ( ISXM_Offload::OPTIMIZE_PRODUCT_CHOICES as $px ) : ?>
+                                                    <option value="<?php echo esc_attr( $px ); ?>" <?php selected( ISXM_Offload::optimize_product_max(), $px ); ?>><?php echo esc_html( $px . ' px' ); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="isxs-field">
+                                            <label for="isxs-optimize-target-kb"><?php esc_html_e( 'Target file size (KB, 0 = no limit)', 'cargo' ); ?></label>
+                                            <input type="number" id="isxs-optimize-target-kb" min="0" max="<?php echo esc_attr( ISXM_Offload::OPTIMIZE_TARGET_KB_MAX ); ?>" step="10" value="<?php echo esc_attr( ISXM_Offload::optimize_target_kb() ); ?>">
+                                        </div>
+                                    </div>
                                     <?php $this->toggle( 'letter_avatars', $s['letter_avatars'], __( 'Letter avatars', 'cargo' ), __( 'Show every profile picture as a coloured circle with the person\'s initials (two letters), drawn in the page itself. Nothing is stored or loaded from Gravatar; stored profile pictures are kept and return if this is turned off', 'cargo' ) ); ?>
                             </div>
                         </div>

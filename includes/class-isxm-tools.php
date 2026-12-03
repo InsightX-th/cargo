@@ -228,6 +228,11 @@ class ISXM_Tools {
             $settings['offload_server_folders'] = $current['offload_server_folders'];
         }
 
+        // "Optimize images on upload" options. Not posted → keep what is stored.
+        $settings['optimize_max_dimension'] = isset( $_POST['optimize_max_dimension'] ) ? ISXM_Offload::pick( (int) $_POST['optimize_max_dimension'], ISXM_Offload::OPTIMIZE_MAX_CHOICES, ISXM_Offload::OPTIMIZE_MAX_DIMENSION ) : (int) $current['optimize_max_dimension'];
+        $settings['optimize_product_max']   = isset( $_POST['optimize_product_max'] ) ? ISXM_Offload::pick( (int) $_POST['optimize_product_max'], ISXM_Offload::OPTIMIZE_PRODUCT_CHOICES, ISXM_Offload::OPTIMIZE_PRODUCT_MAX ) : (int) $current['optimize_product_max'];
+        $settings['optimize_target_kb']     = isset( $_POST['optimize_target_kb'] ) ? ISXM_Offload::clamp_target_kb( wp_unslash( $_POST['optimize_target_kb'] ) ) : (int) $current['optimize_target_kb'];
+
         // "Shrink PDFs" card. Not posted → keep what is stored.
         $settings['pdf_dpi']     = isset( $_POST['pdf_dpi'] ) && isset( ISXM_Pdf::PRESETS[ (int) $_POST['pdf_dpi'] ] ) ? (int) $_POST['pdf_dpi'] : (int) $current['pdf_dpi'];
         $settings['pdf_folders'] = $current['pdf_folders'];

@@ -21,13 +21,20 @@ class ISXM_Test_Image_Editor {
         return true;
     }
     public function save( $path, $mime ) {
-        $mime === 'image/png' ? imagepng( $this->img, $path, 9 ) : imagejpeg( $this->img, $path, $this->quality );
+        if ( $mime === 'image/png' ) {
+            imagepng( $this->img, $path, 9 );
+        } elseif ( $mime === 'image/webp' ) {
+            imagewebp( $this->img, $path, $this->quality );
+        } else {
+            imagejpeg( $this->img, $path, $this->quality );
+        }
         return [ 'path' => $path ];
     }
 }
 function wp_get_image_editor( $path ) { return new ISXM_Test_Image_Editor( $path ); }
 if ( ! function_exists( 'get_post_type' ) ) { function get_post_type( $id ) { return $GLOBALS['isxm_t']['types'][ $id ] ?? false; } }
 if ( ! function_exists( 'wp_parse_id_list' ) ) { function wp_parse_id_list( $list ) { return array_values( array_unique( array_filter( array_map( 'intval', preg_split( '/[\s,]+/', (string) $list ) ) ) ) ); } }
+if ( ! function_exists( 'wp_get_webp_info' ) ) { function wp_get_webp_info( $f ) { $h = (string) @file_get_contents( $f, false, null, 0, 16 ); return [ 'type' => substr( $h, 12, 4 ) === 'VP8L' ? 'lossless' : ( substr( $h, 12, 4 ) === 'VP8 ' || substr( $h, 12, 4 ) === 'VP8X' ? 'lossy' : false ) ]; } }
 if ( ! function_exists( 'wp_attachment_is_image' ) ) { function wp_attachment_is_image( $id ) { return true; } }
 
 /** Noisy JPEG (so a smaller re-encode is measurable) of $w x $h at quality $q. */
@@ -94,6 +101,64 @@ isxm_test_configure( [], [ 'optimize_images' => false ] );
 update_post_meta( 13, '_wp_attached_file', '2026/12/small.jpg' );
 $offload->maybe_optimize_product_images( 1, 6, '_thumbnail_id', '13' );
 t( 'Setting off: product image untouched', ! get_post_meta( 13, ISXM_Offload::OPTIMIZED_META_KEY, true ) );
+
+group( 'Sizes come from the settings dropdowns' );
+isxm_test_configure( [], [ 'optimize_images' => true, 'optimize_max_dimension' => 1200, 'optimize_product_max' => 600 ] );
+t( 'Chosen caps are used', ISXM_Offload::optimize_max() === 1200 && ISXM_Offload::optimize_product_max() === 600 );
+make_jpeg( $big, 2400, 1200 );
+$offload->maybe_optimize_upload( [ 'file' => $big, 'url' => '', 'type' => 'image/jpeg' ] );
+t( 'Upload capped at the chosen 1200px', dims( $big ) === '1200x600', dims( $big ) );
+update_post_meta( 14, '_wp_attached_file', '2026/12/small.jpg' );
+$GLOBALS['isxm_t']['types'] = [ 6 => 'product' ]; // group() resets state
+$offload->maybe_optimize_product_images( 1, 6, '_thumbnail_id', '14' );
+t( 'Product image marker records the chosen 600px cap', get_post_meta( 14, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:0' );
+isxm_test_configure( [], [ 'optimize_max_dimension' => 1234, 'optimize_product_max' => 99999 ] );
+t( 'Value outside the choices falls back to the default', ISXM_Offload::optimize_max() === 1600 && ISXM_Offload::optimize_product_max() === 800 );
+t( 'Target KB clamped to 0..5000', ISXM_Offload::clamp_target_kb( '-5' ) === 0 && ISXM_Offload::clamp_target_kb( '99999' ) === 5000 && ISXM_Offload::clamp_target_kb( 'abc' ) === 0 && ISXM_Offload::clamp_target_kb( '150' ) === 150 );
+
+group( 'Target file size' );
+make_jpeg( $big, 1600, 1600, 100 );
+$q80 = "$dir/q80.jpg"; copy( $big, $q80 ); ISXM_Offload::optimize_image_file( $q80, 1600 ); clearstatcache();
+$target_kb = (int) floor( filesize( $q80 ) / 1024 * 0.8 ); // below what quality 80 gives
+ISXM_Offload::optimize_image_file( $big, 1600, $target_kb ); clearstatcache();
+t( "Quality steps down until the file fits $target_kb KB", filesize( $big ) <= $target_kb * 1024, (int) ( filesize( $big ) / 1024 ) . ' KB' );
+make_jpeg( $big, 1600, 1600, 100 );
+$q50 = new ISXM_Test_Image_Editor( $big ); $q50->set_quality( 50 ); $q50->save( "$dir/q50.jpg", 'image/jpeg' );
+ISXM_Offload::optimize_image_file( $big, 1600, 1 ); clearstatcache();
+t( 'Unreachable target: stops at quality 50, never below', filesize( $big ) === filesize( "$dir/q50.jpg" ), filesize( $big ) . ' vs ' . filesize( "$dir/q50.jpg" ) );
+t( 'No temp file left behind', glob( "$dir/*.cargo-tmp.*" ) === [] );
+
+group( 'Changed settings re-optimize, same settings do not' );
+update_post_meta( 15, '_wp_attached_file', '2026/12/small.jpg' );
+update_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, 800 ); // v1.1.7 marker
+ISXM_Offload::optimize_attachment( 15, 800, 100 );
+t( 'Old marker + new target KB: runs again and records it', get_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '800:100' );
+update_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, '800:100' );
+t( 'Same settings: skipped', ! ISXM_Offload::optimize_attachment( 15, 800, 100 ) && ! ISXM_Offload::optimize_attachment( 15, 1000, 200 ) );
+ISXM_Offload::optimize_attachment( 15, 600, 100 );
+t( 'Smaller cap: runs again', get_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:100' );
+
+group( 'Lossless WebP is recompressed lossy' );
+if ( defined( 'IMG_WEBP_LOSSLESS' ) && function_exists( 'imagewebp' ) ) {
+    $ll  = "$dir/lossless.webp";
+    $img = imagecreatetruecolor( 800, 800 );
+    // Photo-like: smooth gradients with slight noise (lossless is big, lossy small).
+    mt_srand( 3 );
+    for ( $y = 0; $y < 800; $y++ ) {
+        for ( $x = 0; $x < 800; $x++ ) {
+            $n = mt_rand( -6, 6 );
+            imagesetpixel( $img, $x, $y, imagecolorallocate( $img, max( 0, min( 255, (int) ( $x / 3.2 ) + $n ) ), max( 0, min( 255, (int) ( $y / 3.2 ) + $n ) ), max( 0, min( 255, 128 + $n ) ) ) );
+        }
+    }
+    imagewebp( $img, $ll, IMG_WEBP_LOSSLESS );
+    clearstatcache();
+    $before = filesize( $ll );
+    t( 'Fixture is lossless', wp_get_webp_info( $ll )['type'] === 'lossless' );
+    t( 'Recompressed: smaller and now lossy', ISXM_Offload::optimize_image_file( $ll, 1600 ) && filesize( $ll ) < $before && wp_get_webp_info( $ll )['type'] === 'lossy', $before . ' -> ' . filesize( $ll ) );
+    t( 'Lossy intermediate removed', glob( "$dir/*.cargo-lossy.*" ) === [] && glob( "$dir/*.cargo-tmp.*" ) === [] );
+} else {
+    echo "  SKIP (no IMG_WEBP_LOSSLESS in this PHP)\n";
+}
 
 echo "\n{$GLOBALS['isxm_pass']} passed; {$GLOBALS['isxm_fail']} failed\n";
 exit( $GLOBALS['isxm_fail'] ? 1 : 0 );

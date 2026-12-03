@@ -109,7 +109,7 @@ function wp_generate_password( $length = 12 ) { return substr( bin2hex( random_b
 function wp_rand( $min = 0, $max = 0 ) { return $min; }
 function wp_convert_hr_to_bytes( $value ) { return (int) $value * ( stripos( (string) $value, 'M' ) ? 1048576 : 1 ); }
 function wp_check_filetype( $filename ) {
-	$types = array( 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'pdf' => 'application/pdf', 'zip' => 'application/zip' );
+	$types = array( 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'pdf' => 'application/pdf', 'zip' => 'application/zip' );
 	$ext   = strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) );
 	return array( 'ext' => $ext, 'type' => isset( $types[ $ext ] ) ? $types[ $ext ] : false );
 }
