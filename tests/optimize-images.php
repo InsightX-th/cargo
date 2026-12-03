@@ -21,6 +21,10 @@ class ISXM_Test_Image_Editor {
         return true;
     }
     public function save( $path, $mime ) {
+        if ( ! empty( $GLOBALS['isxm_t']['broken_editor'] ) ) { // simulates an editor that writes a 1x1 image
+            imagejpeg( imagecreatetruecolor( 1, 1 ), $path );
+            return [ 'path' => $path ];
+        }
         if ( $mime === 'image/png' ) {
             imagepng( $this->img, $path, 9 );
         } elseif ( $mime === 'image/webp' ) {
@@ -33,6 +37,7 @@ class ISXM_Test_Image_Editor {
 }
 function wp_get_image_editor( $path ) { return new ISXM_Test_Image_Editor( $path ); }
 if ( ! function_exists( 'get_post_type' ) ) { function get_post_type( $id ) { return $GLOBALS['isxm_t']['types'][ $id ] ?? false; } }
+if ( ! function_exists( 'wp_get_post_parent_id' ) ) { function wp_get_post_parent_id( $id ) { return $GLOBALS['isxm_t']['parents'][ $id ] ?? 0; } }
 if ( ! function_exists( 'wp_parse_id_list' ) ) { function wp_parse_id_list( $list ) { return array_values( array_unique( array_filter( array_map( 'intval', preg_split( '/[\s,]+/', (string) $list ) ) ) ) ); } }
 if ( ! function_exists( 'wp_get_webp_info' ) ) { function wp_get_webp_info( $f ) { $h = (string) @file_get_contents( $f, false, null, 0, 16 ); return [ 'type' => substr( $h, 12, 4 ) === 'VP8L' ? 'lossless' : ( substr( $h, 12, 4 ) === 'VP8 ' || substr( $h, 12, 4 ) === 'VP8X' ? 'lossy' : false ) ]; } }
 if ( ! function_exists( 'wp_attachment_is_image' ) ) { function wp_attachment_is_image( $id ) { return true; } }
@@ -74,18 +79,46 @@ file_put_contents( "$dir/doc.pdf", '%PDF-1.4' );
 t( 'Non-image skipped', ! ISXM_Offload::optimize_image_file( "$dir/doc.pdf" ) );
 t( 'Missing file skipped', ! ISXM_Offload::optimize_image_file( "$dir/nope.jpg" ) );
 
-group( 'Upload hook follows the optimize_images setting' );
+group( 'New attachment follows the optimize_images setting' );
 $offload = new ISXM_Offload();
 make_jpeg( $big, 2400, 1200 );
+update_post_meta( 31, '_wp_attached_file', '2026/12/big.jpg' );
 isxm_test_configure( [], [ 'optimize_images' => false ] );
-$offload->maybe_optimize_upload( [ 'file' => $big, 'url' => '', 'type' => 'image/jpeg' ] );
-t( 'Off: upload left as is', dims( $big ) === '2400x1200' );
+$offload->maybe_optimize_new_attachment( 31 );
+t( 'Off: upload left as is', dims( $big ) === '2400x1200' && ! get_post_meta( 31, ISXM_Offload::OPTIMIZED_META_KEY, true ) );
 isxm_test_configure( [], [ 'optimize_images' => true ] );
-$offload->maybe_optimize_upload( [ 'file' => $big, 'url' => '', 'type' => 'image/jpeg' ] );
-t( 'On: upload capped at 1600px', dims( $big ) === '1600x800' );
+update_post_meta( 31, '_wp_attached_file', '2026/12/big.jpg' );
+$offload->maybe_optimize_new_attachment( 31 );
+t( 'On: upload capped at 1600px and marked', dims( $big ) === '1600x800' && get_post_meta( 31, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '1600:0' );
+update_post_meta( 32, '_wp_attached_file', '2026/12/missing.jpg' );
+$offload->maybe_optimize_new_attachment( 32 );
+t( 'Missing file ignored', ! get_post_meta( 32, ISXM_Offload::OPTIMIZED_META_KEY, true ) );
+
+group( 'Uploaded from a product screen: product size at once, not recompressed on Set' );
+isxm_test_configure( [], [ 'optimize_images' => true, 'optimize_max_dimension' => 1200, 'optimize_product_max' => 600 ] );
+$GLOBALS['isxm_t']['types']   = [ 7 => 'product', 8 => 'page' ];
+$GLOBALS['isxm_t']['parents'] = [ 33 => 7, 34 => 8 ];
+make_jpeg( "$dir/p33.jpg", 1000, 1000 );
+make_jpeg( "$dir/p34.jpg", 1000, 1000 );
+update_post_meta( 33, '_wp_attached_file', '2026/12/p33.jpg' );
+update_post_meta( 34, '_wp_attached_file', '2026/12/p34.jpg' );
+$offload->maybe_optimize_new_attachment( 33 );
+$offload->maybe_optimize_new_attachment( 34 );
+t( 'Parent is a product: 600px right away', dims( "$dir/p33.jpg" ) === '600x600' && get_post_meta( 33, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:0', dims( "$dir/p33.jpg" ) );
+t( 'Parent is a page: general cap (1000px kept)', dims( "$dir/p34.jpg" ) === '1000x1000' && get_post_meta( 34, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '1200:0' );
+clearstatcache(); $before = filesize( "$dir/p33.jpg" );
+$offload->maybe_optimize_product_images( 1, 7, '_thumbnail_id', '33' );
+clearstatcache();
+t( 'Set product image afterwards: skipped, file untouched', filesize( "$dir/p33.jpg" ) === $before );
+
+group( 'A broken editor result never replaces the file' );
 make_jpeg( $big, 2400, 1200 );
-$offload->maybe_optimize_upload( [ 'file' => $big, 'error' => 'too big' ] );
-t( 'Failed upload ignored', dims( $big ) === '2400x1200' );
+clearstatcache(); $before = filesize( $big );
+$GLOBALS['isxm_t']['broken_editor'] = true;
+t( 'Editor wrote 1x1: rejected', ! ISXM_Offload::optimize_image_file( $big, 1200 ) );
+clearstatcache();
+t( 'Original kept, no temp left', dims( $big ) === '2400x1200' && filesize( $big ) === $before && glob( "$dir/*.cargo-tmp.*" ) === [] );
+$GLOBALS['isxm_t']['broken_editor'] = false;
 
 group( 'Product images are capped at 800px once' );
 isxm_test_configure( [], [ 'optimize_images' => true ] );
@@ -106,7 +139,8 @@ group( 'Sizes come from the settings dropdowns' );
 isxm_test_configure( [], [ 'optimize_images' => true, 'optimize_max_dimension' => 1200, 'optimize_product_max' => 600 ] );
 t( 'Chosen caps are used', ISXM_Offload::optimize_max() === 1200 && ISXM_Offload::optimize_product_max() === 600 );
 make_jpeg( $big, 2400, 1200 );
-$offload->maybe_optimize_upload( [ 'file' => $big, 'url' => '', 'type' => 'image/jpeg' ] );
+update_post_meta( 35, '_wp_attached_file', '2026/12/big.jpg' );
+$offload->maybe_optimize_new_attachment( 35 );
 t( 'Upload capped at the chosen 1200px', dims( $big ) === '1200x600', dims( $big ) );
 update_post_meta( 14, '_wp_attached_file', '2026/12/small.jpg' );
 $GLOBALS['isxm_t']['types'] = [ 6 => 'product' ]; // group() resets state

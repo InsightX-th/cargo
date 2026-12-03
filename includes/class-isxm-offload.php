@@ -216,7 +216,7 @@ class ISXM_Offload {
         // uploads and the files WordPress actually made disagree.
         add_filter( 'intermediate_image_sizes_advanced', [ $this, 'maybe_drop_image_sizes' ], 99, 1 );
         add_filter( 'big_image_size_threshold', [ $this, 'maybe_keep_original_size' ], 99, 1 );
-        add_filter( 'wp_handle_upload', [ $this, 'maybe_optimize_upload' ], 10, 1 );
+        add_action( 'add_attachment', [ $this, 'maybe_optimize_new_attachment' ], 10, 1 );
         add_action( 'added_post_meta', [ $this, 'maybe_optimize_product_images' ], 10, 4 );
         add_action( 'updated_post_meta', [ $this, 'maybe_optimize_product_images' ], 10, 4 );
 
@@ -278,20 +278,32 @@ class ISXM_Offload {
     }
 
     /**
-     * Filter: wp_handle_upload.
+     * Action: add_attachment.
      *
-     * Runs before the attachment metadata is generated (and so before the
-     * offload reads the file), so width/height/filesize describe the
-     * optimized file. Only with the `optimize_images` setting on.
+     * Fires once the attachment exists (so its parent is known) and before
+     * wp_generate_attachment_metadata() runs (so width/height/filesize, and
+     * the offload, see the optimized file). An image uploaded from a product's
+     * edit screen (Product image / gallery) has the product as parent and
+     * gets the product cap here, in one pass; the marker then lets "Set
+     * product image" skip it instead of recompressing it a second time.
+     * Only with the `optimize_images` setting on.
      *
-     * @param array $upload { file, url, type } from wp_handle_upload().
-     * @return array Unchanged.
+     * @param int $attachment_id
      */
-    public function maybe_optimize_upload( $upload ) {
-        if ( empty( $upload['error'] ) && ! empty( $upload['file'] ) && ISXM_Settings::get( 'optimize_images' ) ) {
-            self::optimize_image_file( (string) $upload['file'], self::optimize_max(), self::optimize_target_kb() );
+    public function maybe_optimize_new_attachment( $attachment_id ) {
+        if ( ! ISXM_Settings::get( 'optimize_images' ) || ! wp_attachment_is_image( $attachment_id ) ) {
+            return;
         }
-        return $upload;
+        $path = get_attached_file( $attachment_id );
+        if ( ! $path || ! is_file( $path ) ) {
+            return;
+        }
+        $parent  = (int) wp_get_post_parent_id( $attachment_id );
+        $product = $parent && in_array( get_post_type( $parent ), [ 'product', 'product_variation' ], true );
+        $max     = $product ? self::optimize_product_max() : self::optimize_max();
+        $kb      = self::optimize_target_kb();
+        self::optimize_image_file( $path, $max, $kb );
+        update_post_meta( $attachment_id, self::OPTIMIZED_META_KEY, $max . ':' . $kb );
     }
 
     /** Longest side for ordinary uploads, from the settings (validated against the choices). */
@@ -497,6 +509,7 @@ class ISXM_Offload {
             if ( is_wp_error( $resized ) ) {
                 return false;
             }
+            $size = $editor->get_size();
         }
         $tmp    = $path . '.cargo-tmp.' . $type['ext'];
         $target = (int) $target_kb * 1024;
@@ -510,6 +523,15 @@ class ISXM_Offload {
             if ( ! $target || filesize( $saved['path'] ) <= $target || $quality - 10 < self::OPTIMIZE_QUALITY_FLOOR ) {
                 break;
             }
+        }
+
+        // Never replace a good file with a bad one: the written image must
+        // read back at the dimensions the editor reported (1px tolerance for
+        // rounding), whatever the editor or its delegate libraries did.
+        $written = @getimagesize( $saved['path'] );
+        if ( ! $written || abs( (int) $written[0] - (int) $size['width'] ) > 1 || abs( (int) $written[1] - (int) $size['height'] ) > 1 ) {
+            wp_delete_file( $saved['path'] );
+            return false;
         }
 
         // A downscale always wins (correct dimensions matter more than bytes).

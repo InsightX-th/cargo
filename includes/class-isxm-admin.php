@@ -123,7 +123,7 @@ class ISXM_Admin {
                 /* translators: 1: images checked so far, 2: images in total, 3: images changed */
                 'reoptProgress' => __( 'Checked %1$s / %2$s images · %3$s optimized', 'cargo' ),
                 'reoptStop'     => __( 'Stop', 'cargo' ),
-                'reoptDone'     => __( 'Existing images re-optimized', 'cargo' ),
+                'reoptDone'     => __( 'Existing images re-optimized. If the site is behind a CDN (e.g. Cloudflare), purge its cache — the files keep their URLs, so visitors may see the old ones until then', 'cargo' ),
                 'reoptStopped'  => __( 'Stopped — press the button again to continue', 'cargo' ),
                 'reoptFailed'   => __( 'Could not re-optimize the images', 'cargo' ),
                 'clearTitle'    => __( 'Clear old migration data?', 'cargo' ),
@@ -484,7 +484,7 @@ class ISXM_Admin {
                             </div>
                             <div class="isxs-card-body">
                                     <?php $this->toggle( 'disable_thumbnails', $s['disable_thumbnails'], __( 'Disable intermediate image sizes', 'cargo' ), __( 'Stop WordPress from generating resized copies, so each upload is a single file in the bucket. Responsive images (srcset) are no longer available. Suitable for headless sites that resize images themselves. Applies to new uploads only', 'cargo' ), 'warn' ); ?>
-                                    <?php $this->toggle( 'optimize_images', $s['optimize_images'], __( 'Optimize images on upload', 'cargo' ), __( 'Shrink each uploaded image to the size below and recompress it (quality 80, lower if needed to reach the target file size), replacing the uploaded file. Works with or without intermediate image sizes. Applies to new uploads and newly assigned product images only', 'cargo' ) ); ?>
+                                    <?php $this->toggle( 'optimize_images', $s['optimize_images'], __( 'Optimize images on upload', 'cargo' ), __( 'Shrink each uploaded image to the size below and recompress it (quality 80, lower if needed to reach the target file size), replacing the uploaded file. Images uploaded from a product\'s edit screen get the product size right away. Works with or without intermediate image sizes. Applies to new uploads and newly assigned product images only', 'cargo' ) ); ?>
                                     <div class="isxs-indent" id="isxs-optimize-fields">
                                         <div class="isxs-field">
                                             <label for="isxs-optimize-max"><?php esc_html_e( 'Longest side', 'cargo' ); ?></label>
