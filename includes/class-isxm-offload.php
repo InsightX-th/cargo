@@ -339,6 +339,86 @@ class ISXM_Offload {
     }
 
     /**
+     * "Re-optimize existing images" button: one time-boxed step over the
+     * image attachments after $after_id (ID order), applying the current
+     * settings. optimize_attachment() skips what already matches, so a
+     * second run or a stopped-and-restarted run costs only the reads.
+     *
+     * @param int $after_id Last attachment ID handled by the previous step.
+     * @param int $budget   Seconds per step.
+     * @return array{after:int,processed:int,replaced:int,done:bool}
+     */
+    public static function reoptimize_step( $after_id, $budget = 5 ) {
+        global $wpdb;
+        $ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_mime_type IN ('image/jpeg','image/png','image/webp') AND ID > %d ORDER BY ID ASC LIMIT 100",
+            (int) $after_id
+        ) ) );
+        $out = self::reoptimize_ids( $ids, self::product_image_ids( $ids ), $budget );
+        $out['after'] = $out['after'] ?: (int) $after_id;
+        $out['done']  = $out['processed'] === count( $ids ) && count( $ids ) < 100;
+        return $out;
+    }
+
+    /** Image attachments the step will walk (for the progress total). */
+    public static function reoptimize_total() {
+        global $wpdb;
+        return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_mime_type IN ('image/jpeg','image/png','image/webp')" );
+    }
+
+    /**
+     * Of $ids, those used as a product's featured or gallery image.
+     *
+     * @param int[] $ids
+     * @return array<int,true>
+     */
+    public static function product_image_ids( array $ids ) {
+        global $wpdb;
+        if ( ! $ids ) {
+            return [];
+        }
+        $in   = implode( ',', array_map( 'intval', $ids ) );
+        $used = [];
+        $rows = (array) $wpdb->get_col(
+            "SELECT pm.meta_value FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+             WHERE p.post_type IN ('product','product_variation')
+               AND ( ( pm.meta_key = '_thumbnail_id' AND pm.meta_value IN ($in) ) OR pm.meta_key = '_product_image_gallery' )"
+        );
+        // ponytail: reads every gallery value per step; fine for thousands of products, index a lookup table if it ever is not.
+        foreach ( $rows as $value ) {
+            foreach ( wp_parse_id_list( $value ) as $id ) {
+                $used[ $id ] = true;
+            }
+        }
+        return array_intersect_key( $used, array_flip( $ids ) );
+    }
+
+    /**
+     * Optimize $ids in order until $budget seconds pass (always at least one).
+     *
+     * @param int[]           $ids
+     * @param array<int,true> $product_ids
+     * @return array{after:int,processed:int,replaced:int}
+     */
+    public static function reoptimize_ids( array $ids, array $product_ids, $budget = 5 ) {
+        $start = microtime( true );
+        $out   = [ 'after' => 0, 'processed' => 0, 'replaced' => 0 ];
+        $kb    = self::optimize_target_kb();
+        foreach ( $ids as $id ) {
+            if ( $out['processed'] && microtime( true ) - $start >= $budget ) {
+                break;
+            }
+            $max = isset( $product_ids[ $id ] ) ? self::optimize_product_max() : self::optimize_max();
+            if ( self::optimize_attachment( $id, $max, $kb ) ) {
+                $out['replaced']++;
+            }
+            $out['after'] = (int) $id;
+            $out['processed']++;
+        }
+        return $out;
+    }
+
+    /**
      * Optimize an existing attachment's file to $max (and $target_kb) and
      * refresh its metadata (width/height/filesize; re-runs the offload when
      * enabled). Skipped when settings at least as strict were already

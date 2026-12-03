@@ -68,6 +68,7 @@ class ISXM_Tools {
         self::$hooks_registered = true;
 
         add_action( 'wp_ajax_isxs_save_settings', [ $this, 'ajax_save_settings' ] );
+        add_action( 'wp_ajax_isxs_reoptimize', [ $this, 'ajax_reoptimize' ] );
         add_action( 'wp_ajax_isxs_save_connection', [ $this, 'ajax_save_connection' ] );
         add_action( 'wp_ajax_isxs_source_folders', [ $this, 'ajax_source_folders' ] );
         add_action( 'wp_ajax_isxs_server_folders', [ $this, 'ajax_server_folders' ] );
@@ -124,6 +125,22 @@ class ISXM_Tools {
     /* ---------------------------------------------------------------------
      * Settings
      * ------------------------------------------------------------------ */
+
+    /**
+     * "Re-optimize existing images": one ~5 s step per request; the page
+     * loops on `after` until `done`. `start` adds the total for the bar.
+     */
+    public function ajax_reoptimize() {
+        $this->guard();
+        if ( ! ISXM_Settings::get( 'optimize_images' ) ) {
+            wp_send_json_error( [ 'message' => __( 'Turn on “Optimize images on upload” first', 'cargo' ) ] );
+        }
+        $out = ISXM_Offload::reoptimize_step( isset( $_POST['after'] ) ? absint( $_POST['after'] ) : 0 ); // phpcs:ignore WordPress.Security.NonceVerification -- checked in guard()
+        if ( ! empty( $_POST['start'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+            $out['total'] = ISXM_Offload::reoptimize_total();
+        }
+        wp_send_json_success( $out );
+    }
 
     public function ajax_save_settings() {
         $this->guard();

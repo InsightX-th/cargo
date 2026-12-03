@@ -118,6 +118,14 @@ class ISXM_Admin {
                 'fileGone'      => __( 'Already deleted', 'cargo' ),
                 /* translators: 1: kind name, 2: run start date */
                 'sampleTitle'   => __( '%1$s — run of %2$s', 'cargo' ),
+                'reoptTitle'    => __( 'Re-optimize existing images?', 'cargo' ),
+                'reoptBody'     => __( 'Every image in the Media Library is resized and recompressed to the current settings, replacing its file. This cannot be undone — keep a backup of wp-content/uploads first', 'cargo' ),
+                /* translators: 1: images checked so far, 2: images in total, 3: images changed */
+                'reoptProgress' => __( 'Checked %1$s / %2$s images · %3$s optimized', 'cargo' ),
+                'reoptStop'     => __( 'Stop', 'cargo' ),
+                'reoptDone'     => __( 'Existing images re-optimized', 'cargo' ),
+                'reoptStopped'  => __( 'Stopped — press the button again to continue', 'cargo' ),
+                'reoptFailed'   => __( 'Could not re-optimize the images', 'cargo' ),
                 'clearTitle'    => __( 'Clear old migration data?', 'cargo' ),
                 'clearBody'     => __( 'Deletes the working notes of migrations that finished or were cancelled. Files on the bucket and URLs on the site are not touched. This cannot be undone', 'cargo' ),
                 'clearBodyKeep' => __( 'A migration that can still be resumed keeps its own data; only older runs are deleted', 'cargo' ),
@@ -497,6 +505,11 @@ class ISXM_Admin {
                                         <div class="isxs-field">
                                             <label for="isxs-optimize-target-kb"><?php esc_html_e( 'Target file size (KB, 0 = no limit)', 'cargo' ); ?></label>
                                             <input type="number" id="isxs-optimize-target-kb" min="0" max="<?php echo esc_attr( ISXM_Offload::OPTIMIZE_TARGET_KB_MAX ); ?>" step="10" value="<?php echo esc_attr( ISXM_Offload::optimize_target_kb() ); ?>">
+                                        </div>
+                                        <div class="isxs-field">
+                                            <button type="button" class="isxs-btn isxs-btn-ghost" id="isxs-reoptimize"><?php esc_html_e( 'Re-optimize existing images', 'cargo' ); ?></button>
+                                            <p class="description"><?php esc_html_e( 'Apply the sizes above to images already in the Media Library. Images that already match are skipped', 'cargo' ); ?></p>
+                                            <p class="description" id="isxs-reoptimize-progress" aria-live="polite" hidden></p>
                                         </div>
                                     </div>
                                     <?php $this->toggle( 'letter_avatars', $s['letter_avatars'], __( 'Letter avatars', 'cargo' ), __( 'Show every profile picture as a coloured circle with the person\'s initials (two letters), drawn in the page itself. Nothing is stored or loaded from Gravatar; stored profile pictures are kept and return if this is turned off', 'cargo' ) ); ?>

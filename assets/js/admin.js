@@ -2052,6 +2052,56 @@
   });
 
   /* ------------------------------------------------------------------
+   * "Re-optimize existing images" — loops ~5 s server steps on `after`
+   * ---------------------------------------------------------------- */
+
+  let reoptRun = null;
+  $("#isxs-reoptimize").on("click", async function () {
+    const $btn = $(this);
+    const $progress = $("#isxs-reoptimize-progress");
+    if (reoptRun) {
+      reoptRun.stop = true;
+      $btn.prop("disabled", true);
+      return;
+    }
+    if (!(await confirmModal({ title: i18n.reoptTitle, text: i18n.reoptBody }))) return;
+
+    const label = $btn.text();
+    const run = (reoptRun = { stop: false });
+    let checked = 0;
+    let replaced = 0;
+    let total = 0;
+    $btn.text(i18n.reoptStop);
+    $progress.prop("hidden", false).text(fmt(i18n.reoptProgress, 0, "…", 0));
+
+    const finish = (message, isError) => {
+      reoptRun = null;
+      $btn.text(label).prop("disabled", false);
+      if (message) showToast(message, isError);
+    };
+
+    const step = (after, start) =>
+      $.post(cfg.ajaxUrl, { action: "isxs_reoptimize", nonce: cfg.nonce, after, start: start ? 1 : 0 })
+        .done((res) => {
+          if (!res || !res.success) {
+            finish((res && res.data && res.data.message) || i18n.reoptFailed, true);
+            return;
+          }
+          const d = res.data;
+          if (typeof d.total === "number") total = d.total;
+          checked += Number(d.processed || 0);
+          replaced += Number(d.replaced || 0);
+          $progress.text(fmt(i18n.reoptProgress, checked, total || "…", replaced));
+          if (d.done) finish(i18n.reoptDone, false);
+          else if (run.stop) finish(i18n.reoptStopped, false);
+          else step(d.after, false);
+        })
+        .fail(() => finish(i18n.reoptFailed, true));
+
+    step(0, true);
+  });
+
+  /* ------------------------------------------------------------------
    * "View details" of the leftover migration data
    * ---------------------------------------------------------------- */
 

@@ -138,6 +138,28 @@ t( 'Same settings: skipped', ! ISXM_Offload::optimize_attachment( 15, 800, 100 )
 ISXM_Offload::optimize_attachment( 15, 600, 100 );
 t( 'Smaller cap: runs again', get_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:100' );
 
+group( 'Re-optimize existing images (button step)' );
+isxm_test_configure( [], [ 'optimize_images' => true, 'optimize_max_dimension' => 1200, 'optimize_product_max' => 600, 'optimize_target_kb' => 0 ] );
+make_jpeg( "$dir/r21.jpg", 2000, 1000 );
+make_jpeg( "$dir/r22.jpg", 2000, 2000 );
+make_jpeg( "$dir/r23.jpg", 2000, 1000 );
+foreach ( [ 21, 22, 23 ] as $id ) update_post_meta( $id, '_wp_attached_file', "2026/12/r$id.jpg" );
+update_post_meta( 22, ISXM_Offload::OPTIMIZED_META_KEY, '800:0' ); // done at the old product cap
+$GLOBALS['isxm_t']['optimize_regen'] = 0;
+// optimize_attachment() regenerates metadata after a replace; stub it here.
+if ( ! defined( 'ABSPATH' ) ) define( 'ABSPATH', sys_get_temp_dir() . '/isxm_wp/' );
+wp_mkdir_p( ABSPATH . 'wp-admin/includes' );
+file_put_contents( ABSPATH . 'wp-admin/includes/image.php', '<?php if ( ! function_exists( "wp_generate_attachment_metadata" ) ) { function wp_generate_attachment_metadata( $id, $f ) { $GLOBALS["isxm_t"]["optimize_regen"]++; return []; } } if ( ! function_exists( "wp_update_attachment_metadata" ) ) { function wp_update_attachment_metadata( $id, $m ) { return true; } }' );
+$r = ISXM_Offload::reoptimize_ids( [ 21, 22, 23 ], [ 22 => true ], 0 );
+t( 'Zero budget still makes progress (one image per step)', $r['processed'] === 1 && $r['after'] === 21 );
+$r = ISXM_Offload::reoptimize_ids( [ 22, 23 ], [ 22 => true ], 60 );
+t( 'Rest of the batch done, cursor at the last ID', $r['processed'] === 2 && $r['after'] === 23 && $r['replaced'] === 2 );
+t( 'Ordinary image capped at the 1200px setting', dims( "$dir/r21.jpg" ) === '1200x600' && dims( "$dir/r23.jpg" ) === '1200x600', dims( "$dir/r21.jpg" ) );
+t( 'Product image re-done at the new 600px cap', dims( "$dir/r22.jpg" ) === '600x600' && get_post_meta( 22, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:0', dims( "$dir/r22.jpg" ) );
+t( 'Metadata refreshed for each replaced file', $GLOBALS['isxm_t']['optimize_regen'] === 3 );
+$r = ISXM_Offload::reoptimize_ids( [ 21, 22, 23 ], [ 22 => true ], 60 );
+t( 'Second run: everything already matches, nothing replaced', $r['processed'] === 3 && $r['replaced'] === 0 );
+
 group( 'Lossless WebP is recompressed lossy' );
 if ( defined( 'IMG_WEBP_LOSSLESS' ) && function_exists( 'imagewebp' ) ) {
     $ll  = "$dir/lossless.webp";
