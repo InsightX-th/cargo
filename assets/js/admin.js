@@ -271,7 +271,7 @@
   // 'change' (fires on blur/Enter, not per keystroke) auto-saves these —
   // 'input' above only drives the live preview.
   $(
-    "#isxs-prefix, #isxs-cdn-domain, #isxs-assets-cdn-domain, #isxs-source-folders, #isxs-offload-folders, #isxs-source-public-url, [data-folder-field], #isxs-pdf-folders, #isxs-pdf-backup, #isxs-pdf-dpi, #isxs-optimize-max, #isxs-optimize-product-max, #isxs-optimize-target-kb",
+    "#isxs-prefix, #isxs-cdn-domain, #isxs-assets-cdn-domain, #isxs-source-folders, #isxs-offload-folders, #isxs-source-public-url, [data-folder-field], #isxs-pdf-folders, #isxs-pdf-backup, #isxs-pdf-dpi, #isxs-optimize-max, #isxs-optimize-product-max",
   ).on("change", () => {
     saveSettingsDebounced();
   });
@@ -336,7 +336,6 @@
       pdf_dpi: $("#isxs-pdf-dpi").val(),
       optimize_max_dimension: $("#isxs-optimize-max").val(),
       optimize_product_max: $("#isxs-optimize-product-max").val(),
-      optimize_target_kb: $("#isxs-optimize-target-kb").val(),
       source_public_base_url: $.trim($("#isxs-source-public-url").val()),
     };
     // Connection-card toggles (path_style/send_public_acl) are scoped

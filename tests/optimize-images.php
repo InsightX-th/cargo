@@ -89,7 +89,7 @@ t( 'Off: upload left as is', dims( $big ) === '2400x1200' && ! get_post_meta( 31
 isxm_test_configure( [], [ 'optimize_images' => true ] );
 update_post_meta( 31, '_wp_attached_file', '2026/12/big.jpg' );
 $offload->maybe_optimize_new_attachment( 31 );
-t( 'On: upload capped at 1600px and marked', dims( $big ) === '1600x800' && get_post_meta( 31, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '1600:0' );
+t( 'On: upload capped at 1600px and marked', dims( $big ) === '1600x800' && get_post_meta( 31, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '1600' );
 update_post_meta( 32, '_wp_attached_file', '2026/12/missing.jpg' );
 $offload->maybe_optimize_new_attachment( 32 );
 t( 'Missing file ignored', ! get_post_meta( 32, ISXM_Offload::OPTIMIZED_META_KEY, true ) );
@@ -104,8 +104,8 @@ update_post_meta( 33, '_wp_attached_file', '2026/12/p33.jpg' );
 update_post_meta( 34, '_wp_attached_file', '2026/12/p34.jpg' );
 $offload->maybe_optimize_new_attachment( 33 );
 $offload->maybe_optimize_new_attachment( 34 );
-t( 'Parent is a product: 600px right away', dims( "$dir/p33.jpg" ) === '600x600' && get_post_meta( 33, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:0', dims( "$dir/p33.jpg" ) );
-t( 'Parent is a page: general cap (1000px kept)', dims( "$dir/p34.jpg" ) === '1000x1000' && get_post_meta( 34, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '1200:0' );
+t( 'Parent is a product: 600px right away', dims( "$dir/p33.jpg" ) === '600x600' && get_post_meta( 33, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600', dims( "$dir/p33.jpg" ) );
+t( 'Parent is a page: general cap (1000px kept)', dims( "$dir/p34.jpg" ) === '1000x1000' && get_post_meta( 34, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '1200' );
 clearstatcache(); $before = filesize( "$dir/p33.jpg" );
 $offload->maybe_optimize_product_images( 1, 7, '_thumbnail_id', '33' );
 clearstatcache();
@@ -145,40 +145,24 @@ t( 'Upload capped at the chosen 1200px', dims( $big ) === '1200x600', dims( $big
 update_post_meta( 14, '_wp_attached_file', '2026/12/small.jpg' );
 $GLOBALS['isxm_t']['types'] = [ 6 => 'product' ]; // group() resets state
 $offload->maybe_optimize_product_images( 1, 6, '_thumbnail_id', '14' );
-t( 'Product image marker records the chosen 600px cap', get_post_meta( 14, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:0' );
+t( 'Product image marker records the chosen 600px cap', get_post_meta( 14, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600' );
 isxm_test_configure( [], [ 'optimize_max_dimension' => 1234, 'optimize_product_max' => 99999 ] );
 t( 'Value outside the choices falls back to the default', ISXM_Offload::optimize_max() === 1600 && ISXM_Offload::optimize_product_max() === 800 );
-t( 'Target KB clamped to 0..5000', ISXM_Offload::clamp_target_kb( '-5' ) === 0 && ISXM_Offload::clamp_target_kb( '99999' ) === 5000 && ISXM_Offload::clamp_target_kb( 'abc' ) === 0 && ISXM_Offload::clamp_target_kb( '150' ) === 150 );
-
-group( 'Target file size' );
-make_jpeg( $big, 1600, 1600, 100 );
-$q80 = "$dir/q80.jpg"; copy( $big, $q80 ); ISXM_Offload::optimize_image_file( $q80, 1600 ); clearstatcache();
-$target_kb = (int) floor( filesize( $q80 ) / 1024 * 0.8 ); // below what quality 80 gives
-ISXM_Offload::optimize_image_file( $big, 1600, $target_kb ); clearstatcache();
-t( "Quality steps down until the file fits $target_kb KB", filesize( $big ) <= $target_kb * 1024, (int) ( filesize( $big ) / 1024 ) . ' KB' );
-make_jpeg( $big, 1600, 1600, 100 );
-$q50 = new ISXM_Test_Image_Editor( $big ); $q50->set_quality( 50 ); $q50->save( "$dir/q50.jpg", 'image/jpeg' );
-ISXM_Offload::optimize_image_file( $big, 1600, 1 ); clearstatcache();
-t( 'Unreachable target: stops at quality 50, never below', filesize( $big ) === filesize( "$dir/q50.jpg" ), filesize( $big ) . ' vs ' . filesize( "$dir/q50.jpg" ) );
+group( 'Changed cap re-optimizes, same cap does not' );
+update_post_meta( 15, '_wp_attached_file', '2026/12/small.jpg' );
+update_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, '800:200' ); // 1.1.8–1.1.10 marker format
+t( 'Old "max:kb" marker read as its max: same or larger cap skipped', ! ISXM_Offload::optimize_attachment( 15, 800 ) && ! ISXM_Offload::optimize_attachment( 15, 1000 ) );
+ISXM_Offload::optimize_attachment( 15, 600 );
+t( 'Smaller cap: runs again and records it', get_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600' );
 t( 'No temp file left behind', glob( "$dir/*.cargo-tmp.*" ) === [] );
 
-group( 'Changed settings re-optimize, same settings do not' );
-update_post_meta( 15, '_wp_attached_file', '2026/12/small.jpg' );
-update_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, 800 ); // v1.1.7 marker
-ISXM_Offload::optimize_attachment( 15, 800, 100 );
-t( 'Old marker + new target KB: runs again and records it', get_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '800:100' );
-update_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, '800:100' );
-t( 'Same settings: skipped', ! ISXM_Offload::optimize_attachment( 15, 800, 100 ) && ! ISXM_Offload::optimize_attachment( 15, 1000, 200 ) );
-ISXM_Offload::optimize_attachment( 15, 600, 100 );
-t( 'Smaller cap: runs again', get_post_meta( 15, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:100' );
-
 group( 'Re-optimize existing images (button step)' );
-isxm_test_configure( [], [ 'optimize_images' => true, 'optimize_max_dimension' => 1200, 'optimize_product_max' => 600, 'optimize_target_kb' => 0 ] );
+isxm_test_configure( [], [ 'optimize_images' => true, 'optimize_max_dimension' => 1200, 'optimize_product_max' => 600 ] );
 make_jpeg( "$dir/r21.jpg", 2000, 1000 );
 make_jpeg( "$dir/r22.jpg", 2000, 2000 );
 make_jpeg( "$dir/r23.jpg", 2000, 1000 );
 foreach ( [ 21, 22, 23 ] as $id ) update_post_meta( $id, '_wp_attached_file', "2026/12/r$id.jpg" );
-update_post_meta( 22, ISXM_Offload::OPTIMIZED_META_KEY, '800:0' ); // done at the old product cap
+update_post_meta( 22, ISXM_Offload::OPTIMIZED_META_KEY, '800' ); // done at the old product cap
 $GLOBALS['isxm_t']['optimize_regen'] = 0;
 // optimize_attachment() regenerates metadata after a replace; stub it here.
 if ( ! defined( 'ABSPATH' ) ) define( 'ABSPATH', sys_get_temp_dir() . '/isxm_wp/' );
@@ -189,7 +173,7 @@ t( 'Zero budget still makes progress (one image per step)', $r['processed'] === 
 $r = ISXM_Offload::reoptimize_ids( [ 22, 23 ], [ 22 => true ], 60 );
 t( 'Rest of the batch done, cursor at the last ID', $r['processed'] === 2 && $r['after'] === 23 && $r['replaced'] === 2 );
 t( 'Ordinary image capped at the 1200px setting', dims( "$dir/r21.jpg" ) === '1200x600' && dims( "$dir/r23.jpg" ) === '1200x600', dims( "$dir/r21.jpg" ) );
-t( 'Product image re-done at the new 600px cap', dims( "$dir/r22.jpg" ) === '600x600' && get_post_meta( 22, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600:0', dims( "$dir/r22.jpg" ) );
+t( 'Product image re-done at the new 600px cap', dims( "$dir/r22.jpg" ) === '600x600' && get_post_meta( 22, ISXM_Offload::OPTIMIZED_META_KEY, true ) === '600', dims( "$dir/r22.jpg" ) );
 t( 'Metadata refreshed for each replaced file', $GLOBALS['isxm_t']['optimize_regen'] === 3 );
 $r = ISXM_Offload::reoptimize_ids( [ 21, 22, 23 ], [ 22 => true ], 60 );
 t( 'Second run: everything already matches, nothing replaced', $r['processed'] === 3 && $r['replaced'] === 0 );
