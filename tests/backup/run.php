@@ -38,6 +38,7 @@ function plugin_basename( $file ) { return 'insightx-backup/insightx-backup.php'
 function wp_json_encode( $v ) { return json_encode( $v ); }
 function __( $text, $domain = 'default' ) { return $text; }
 function delete_option( $k ) { unset( $GLOBALS['isx_opts'][ $k ] ); return true; }
+function delete_post_meta_by_key( $k ) { $GLOBALS['isx_deleted_meta'][] = $k; return true; }
 function wp_cache_flush() { return true; }
 function maybe_unserialize( $v ) { return $v; }
 function maybe_serialize( $v ) { return $v; }
@@ -344,6 +345,18 @@ $fin->invoke( null, $job );
 t( 'E2 no drop_extra_tables', count( ISX_Database::$calls ) === 0 );
 t( 'E2 no reassert (target theme kept)', $GLOBALS['isx_opts']['stylesheet'] === 'target-theme' );
 t( 'E2 sweep still ran', ! file_exists( "$content/themes/fruit3/leftover.js" ) );
+
+// E3: Elementor CSS purged -> its DB status must be reset too, or every page
+// enqueues the deleted post-*.css files (404) and renders unstyled.
+$GLOBALS['isx_deleted_meta'] = array();
+$GLOBALS['isx_opts']['_elementor_assets_data'] = array( 'x' => 1 );
+wp_mkdir_p( "$content/uploads/elementor/css" );
+file_put_contents( "$content/uploads/elementor/css/post-5.css", '.a{}' );
+$job = new ISX_Job( array( 'imported_tables' => array(), 'deferred_roots' => array(), 'manifest' => array(), 'target' => array( 'siteurl' => 'http://new.example.com' ) ) );
+$fin->invoke( null, $job );
+t( 'E3 elementor css file purged', ! file_exists( "$content/uploads/elementor/css/post-5.css" ) );
+t( 'E3 _elementor_css meta reset', in_array( '_elementor_css', (array) $GLOBALS['isx_deleted_meta'], true ), json_encode( $GLOBALS['isx_deleted_meta'] ) );
+t( 'E3 assets data option reset', ! isset( $GLOBALS['isx_opts']['_elementor_assets_data'] ) );
 
 // =====================================================================
 group( 'SECURITY 1: restore_stream() refuses traversal paths (zip-slip)' );

@@ -1,3 +1,8 @@
+**[1.1.12] - 2026-12-04**
+
+- **แก้หน้า Elementor ไม่มีสไตล์หลัง import:** ตอนจบ import ลบ `uploads/elementor/css` ทิ้ง (ให้สร้างใหม่กับโดเมนปลายทาง) แต่ไม่ล้างสถานะใน DB · Elementor ยังเห็น `_elementor_css` เป็น `file` จึงโหลดไฟล์ที่ถูกลบ (404) แทนการสร้างใหม่ · ตอนนี้ล้าง `_elementor_css` / `_elementor_element_cache` / `_elementor_page_assets` และ option `_elementor_assets_data` / `elementor-custom-breakpoints-files` ด้วย (ชุดเดียวกับ Regenerate Files & Data ของ Elementor) · เว็บที่ import ไปก่อนหน้านี้: กด Elementor → Tools → **Regenerate Files & Data** ครั้งเดียว
+- test: `tests/backup/run.php` (151 → 154)
+
 **[1.1.11] - 2026-12-03**
 
 - **เอาช่อง "Target file size (KB)" ออก** จากตั้งค่า Optimize images on upload · บีบที่ quality 80 ครั้งเดียวเสมอ (ไม่ลด quality ทีละขั้นแล้ว) · ตั้งค่าเหลือ **ด้านยาว** และ **รูปสินค้า (WooCommerce)**

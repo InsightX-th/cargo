@@ -837,6 +837,19 @@ class ISX_Import {
 				self::delete_tree( $dir );
 			}
 		}
+
+		// Elementor records each CSS file's status in the DB and only rebuilds
+		// a file whose status is empty — with the files gone but the restored
+		// meta still saying "file", every page enqueues a 404 and renders
+		// unstyled. Reset the same keys its Files\Manager::clear_cache() does,
+		// by name, since Elementor may not be loaded during finalize().
+		if ( is_dir( $base . '/elementor' ) ) {
+			foreach ( array( '_elementor_css', '_elementor_element_cache', '_elementor_page_assets' ) as $key ) {
+				delete_post_meta_by_key( $key );
+			}
+			delete_option( '_elementor_assets_data' );
+			delete_option( 'elementor-custom-breakpoints-files' );
+		}
 	}
 
 	/**
